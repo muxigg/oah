@@ -24,3 +24,24 @@ test('受控测试执行器返回真实输出并标注隔离方式', async () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('受控测试执行器会使用项目配置的命令，并可跳过依赖安装', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oah-runner-command-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'test.js'), "console.log('WRONG-DEFAULT-COMMAND');\n");
+    fs.writeFileSync(path.join(dir, 'custom.js'), "console.log('CUSTOM-COMMAND-OK');\n");
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'oah-runner-command', private: true, scripts: { test: 'node test.js' } }, null, 2),
+    );
+    const result = await runProjectTests(dir, { command: 'node custom.js', install: 'none' });
+    assert.equal(result.ok, true, `test runner failed: ${result.stderr}`);
+    assert.equal(result.command, 'node custom.js');
+    assert.equal(result.installCommand, null);
+    assert.match(result.stdout, /CUSTOM-COMMAND-OK/);
+    assert.doesNotMatch(result.stdout, /WRONG-DEFAULT-COMMAND/);
+    assert.ok(result.isolation === 'wsl-temp-copy' || result.isolation === 'host-worktree');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -38,7 +38,9 @@ export function openDatabase(dir: string): DB {
       created_at TEXT NOT NULL,
       budget_runs INTEGER,
       budget_tokens INTEGER,
-      budget_cost_usd REAL
+      budget_cost_usd REAL,
+      test_command TEXT NOT NULL DEFAULT 'npm test',
+      test_install TEXT NOT NULL DEFAULT 'auto'
     );
 
     CREATE TABLE IF NOT EXISTS roles (
@@ -165,6 +167,12 @@ export function openDatabase(dir: string): DB {
   if (!projectColumns.some((column) => column.name === 'budget_runs')) db.exec('ALTER TABLE projects ADD COLUMN budget_runs INTEGER');
   if (!projectColumns.some((column) => column.name === 'budget_tokens')) db.exec('ALTER TABLE projects ADD COLUMN budget_tokens INTEGER');
   if (!projectColumns.some((column) => column.name === 'budget_cost_usd')) db.exec('ALTER TABLE projects ADD COLUMN budget_cost_usd REAL');
+  if (!projectColumns.some((column) => column.name === 'test_command')) {
+    db.exec("ALTER TABLE projects ADD COLUMN test_command TEXT NOT NULL DEFAULT 'npm test'");
+  }
+  if (!projectColumns.some((column) => column.name === 'test_install')) {
+    db.exec("ALTER TABLE projects ADD COLUMN test_install TEXT NOT NULL DEFAULT 'auto'");
+  }
   const taskColumns = db.prepare('PRAGMA table_info(tasks)').all() as any[];
   if (!taskColumns.some((column) => column.name === 'depends_on')) {
     db.exec("ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'");
@@ -216,6 +224,8 @@ export function mapProject(r: any): Project {
     budgetRuns: r.budget_runs ?? null,
     budgetTokens: r.budget_tokens ?? null,
     budgetCostUsd: r.budget_cost_usd ?? null,
+    testCommand: r.test_command || 'npm test',
+    testInstall: r.test_install || 'auto',
   };
 }
 

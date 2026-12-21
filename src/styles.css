@@ -8144,3 +8144,199 @@ svg {
   border-color: rgba(70, 103, 78, 0.18);
   background: rgba(226, 235, 219, 0.48);
 }
+
+/* ------------------------------ project settings --------------------------- */
+
+.project-settings-page {
+  max-width: 1080px;
+}
+
+.project-settings-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.project-settings-meta > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--moss);
+  border: 1px solid rgba(70, 103, 78, 0.18);
+  border-radius: 10px;
+  background: rgba(219, 232, 207, 0.54);
+}
+
+.project-settings-meta strong {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.project-settings-meta small {
+  display: block;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 16px;
+  padding: 24px 28px 22px;
+}
+
+.project-settings-panel .panel-heading {
+  margin-bottom: 0;
+}
+
+.project-settings-panel .panel-heading > svg {
+  color: var(--moss);
+}
+
+.settings-command-input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.install-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.install-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 12px;
+  color: var(--ink-3);
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.58);
+}
+
+.install-option:hover {
+  border-color: var(--moss-light);
+}
+
+.install-option.is-selected {
+  color: var(--ink);
+  border-color: var(--moss);
+  background: #e7eedc;
+}
+
+.install-option-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: rgba(255, 253, 247, 0.65);
+}
+
+.install-option.is-selected .install-option-check {
+  border-color: var(--moss);
+  background: var(--moss);
+}
+
+.install-option strong {
+  display: block;
+  color: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.install-option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.settings-policy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  color: var(--ink-3);
+  border: 1px solid rgba(70, 103, 78, 0.18);
+  border-radius: 12px;
+  background: rgba(226, 235, 219, 0.45);
+  font-size: 11px;
+  line-height: 1.75;
+}
+
+.settings-policy-note > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--moss);
+}
+
+.settings-policy-note strong {
+  display: block;
+  color: var(--ink-2);
+}
+
+.settings-policy-note p {
+  margin: 3px 0 0;
+}
+
+.settings-policy-note code,
+.project-settings-panel .field-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(70, 84, 70, 0.07);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.settings-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.settings-save-row .field-hint {
+  flex: 1;
+  min-width: 220px;
+}
+
+.settings-save-row .btn {
+  flex: none;
+}
+
+@media (max-width: 760px) {
+  .install-mode-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .project-settings-panel {
+    padding: 18px 15px;
+  }
+
+  .settings-save-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors';
+import type { TestInstallMode } from '../shared/types';
 
 export type TestIsolation = 'wsl-temp-copy' | 'host-worktree';
 
@@ -16,10 +17,16 @@ export interface TestRunResult {
   stderr: string;
   isolation: TestIsolation;
   isolationNote: string;
+  installCommand: string | null;
+}
+
+export interface ProjectTestOptions {
+  command?: string;
+  install?: TestInstallMode;
 }
 
 const OUTPUT_LIMIT = 32_000;
-const TEST_TIMEOUT_MS = 180_000;
+const TEST_TIMEOUT_MS = Math.max(30_000, Number(process.env.OAH_TEST_TIMEOUT_MS) || 360_000);
 const PROBE_TIMEOUT_MS = 15_000;
 const WSL_INFRA_EXIT_CODES = new Set([87, 88, 89, 90, 91]);
 
@@ -100,18 +107,23 @@ function firstLine(text: string): string {
 }
 
 /**
- * Run the project's declared `npm test` script on the host worktree.
+ * Run the project's configured test command on the host worktree.
  * This is the legacy fallback: tests can modify the real worktree and inherit
  * the workbench user's privileges. Only use it with trusted repositories.
  */
-async function runHostTests(cwd: string, startedAt: number, reason: string): Promise<TestRunResult> {
-  const windows = process.platform === 'win32';
+async function runHostTests(
+  cwd: string,
+  startedAt: number,
+  reason: string,
+  options: ProjectTestOptions,
+): Promise<TestRunResult> {
+  const command = options.command?.trim() || 'npm test';
   let child: ChildProcess;
   try {
-    child = spawn(windows ? 'npm.cmd' : 'npm', ['test'], {
+    child = spawn(command, {
       cwd,
       env: cleanEnv(),
-      shell: windows,
+      shell: true,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -120,18 +132,19 @@ async function runHostTests(cwd: string, startedAt: number, reason: string): Pro
   }
   const outcome = await collectProcess(child, TEST_TIMEOUT_MS, () => killTree(child));
   if (outcome.spawnError) throw new HttpError(500, `无法启动受控测试：${outcome.spawnError}`);
-  const note = `未使用 WSL 隔离（${reason}），退回本机工作树运行；测试代码以工作台用户权限执行，仅适用于可信仓库。`;
+  const note = `未使用 WSL 隔离（${reason}），退回本机工作树运行「${command}」；本机回退不会自动安装依赖。测试代码以工作台用户权限执行，仅适用于可信仓库。`;
   return {
     ok: outcome.exitCode === 0 && !outcome.timedOut,
     exitCode: outcome.exitCode,
     signal: outcome.signal,
     durationMs: Date.now() - startedAt,
     timedOut: outcome.timedOut,
-    command: 'npm test',
+    command,
     stdout: outcome.stdout,
     stderr: `${outcome.stderr}${outcome.stderr && !outcome.stderr.endsWith('\n') ? '\n' : ''}[oah-test] ${note}\n`.slice(-OUTPUT_LIMIT),
     isolation: 'host-worktree',
     isolationNote: note,
+    installCommand: null,
   };
 }
 
@@ -140,7 +153,11 @@ async function runHostTests(cwd: string, startedAt: number, reason: string): Pro
  * failures (WSL unavailable, Node missing, probe failed), so the caller can
  * fall back to the host runner. A test failure inside WSL is a real result.
  */
-async function tryRunWslTests(cwd: string, startedAt: number): Promise<{ result?: TestRunResult; fallbackReason?: string }> {
+async function tryRunWslTests(
+  cwd: string,
+  startedAt: number,
+  options: ProjectTestOptions,
+): Promise<{ result?: TestRunResult; fallbackReason?: string }> {
   if (process.platform !== 'win32') return { fallbackReason: '当前不是 Windows 平台' };
   const distro = (process.env.OAH_TEST_WSL_DISTRO || 'Ubuntu').trim();
   const nodeDir = process.env.OAH_WSL_NODE_DIR || '';
@@ -166,8 +183,10 @@ async function tryRunWslTests(cwd: string, startedAt: number): Promise<{ result?
   }
 
   let child: ChildProcess;
+  const installMode: TestInstallMode = options.install || 'auto';
+  const command = options.command?.trim() || 'npm test';
   try {
-    child = spawn('wsl.exe', ['-d', distro, '--', 'bash', scriptWsl, srcWsl, nodeDir], {
+    child = spawn('wsl.exe', ['-d', distro, '--', 'bash', scriptWsl, srcWsl, nodeDir, installMode, command], {
       env,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -181,6 +200,7 @@ async function tryRunWslTests(cwd: string, startedAt: number): Promise<{ result?
     return { fallbackReason: firstLine(outcome.stderr) || `WSL 隔离执行器启动失败（退出码 ${outcome.exitCode}）` };
   }
   const note = '在 WSL 的临时副本中运行，真实任务工作树未被测试修改；该副本仍能访问 /mnt 与网络，并不是强安全边界，仅用于可信仓库。';
+  const installLine = outcome.stderr.match(/^oah-wsl: install-command=(.*)$/m);
   return {
     result: {
       ok: outcome.exitCode === 0 && !outcome.timedOut,
@@ -188,33 +208,40 @@ async function tryRunWslTests(cwd: string, startedAt: number): Promise<{ result?
       signal: outcome.signal,
       durationMs: Date.now() - startedAt,
       timedOut: outcome.timedOut,
-      command: 'npm test',
+      command,
       stdout: outcome.stdout,
       stderr: outcome.stderr,
       isolation: 'wsl-temp-copy',
       isolationNote: note,
+      installCommand: installLine ? installLine[1].trim() : null,
     },
   };
 }
 
 /**
- * Run only the project's declared `npm test` script for the current task.
+ * Run the current project's configured test command for the task.
  * On Windows with WSL available, the worktree is copied to a disposable Linux
- * temp directory and tested there. Otherwise this falls back to the host
- * worktree, and the result explicitly says which mode was used.
+ * temp directory, dependencies are optionally installed there, and the test
+ * runs in that copy. Otherwise this falls back to the host worktree (without
+ * installing dependencies), and the result explicitly says which mode was used.
  */
-export async function runProjectTests(cwd: string): Promise<TestRunResult> {
+export async function runProjectTests(cwd: string, options: ProjectTestOptions = {}): Promise<TestRunResult> {
   const startedAt = Date.now();
   if (process.platform === 'win32' && process.env.OAH_TEST_WSL_DISABLE !== '1') {
     try {
-      const wsl = await tryRunWslTests(cwd, startedAt);
+      const wsl = await tryRunWslTests(cwd, startedAt, options);
       if (wsl.result) return wsl.result;
-      if (wsl.fallbackReason) return runHostTests(cwd, startedAt, wsl.fallbackReason);
+      if (wsl.fallbackReason) return runHostTests(cwd, startedAt, wsl.fallbackReason, options);
     } catch (error) {
       // A probe problem should not make the whole test endpoint fail.
       const reason = error instanceof Error ? error.message : String(error);
-      return runHostTests(cwd, startedAt, `WSL 探测异常：${reason}`);
+      return runHostTests(cwd, startedAt, `WSL 探测异常：${reason}`, options);
     }
   }
-  return runHostTests(cwd, startedAt, process.env.OAH_TEST_WSL_DISABLE === '1' ? '已通过 OAH_TEST_WSL_DISABLE 关闭' : '当前平台不支持');
+  return runHostTests(
+    cwd,
+    startedAt,
+    process.env.OAH_TEST_WSL_DISABLE === '1' ? '已通过 OAH_TEST_WSL_DISABLE 关闭' : '当前平台不支持',
+    options,
+  );
 }

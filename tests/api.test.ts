@@ -745,3 +745,32 @@ test('备份可以创建、下载、恢复，恢复前会自动留一份快照',
   await api('DELETE', `/api/backups/${encodeURIComponent(restored.safetyBackup.name)}`);
   assert.equal((await api('GET', '/api/backups')).backups.some((item: any) => item.name === restored.safetyBackup.name), false);
 });
+
+test('项目可以保存受控测试命令与依赖安装方式，并拒绝非法设置', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  assert.equal(project.testCommand, 'npm test');
+  assert.equal(project.testInstall, 'auto');
+  const updated = await api('PATCH', `/api/projects/${project.id}/test-settings`, {
+    testCommand: 'pnpm run build && pnpm test',
+    testInstall: 'pnpm-frozen',
+  });
+  assert.equal(updated.testCommand, 'pnpm run build && pnpm test');
+  assert.equal(updated.testInstall, 'pnpm-frozen');
+  const refreshed = await api('GET', '/api/bootstrap');
+  assert.equal(refreshed.projects[0].testCommand, 'pnpm run build && pnpm test');
+  assert.equal((await api('GET', `/api/projects/${project.id}`)).project.testInstall, 'pnpm-frozen');
+  const multiline = await api('PATCH', `/api/projects/${project.id}/test-settings`, {
+    testCommand: 'npm test\nwhoami',
+    testInstall: 'auto',
+  }, 400);
+  assert.match(multiline.error, /一行/);
+  const unknownMode = await api('PATCH', `/api/projects/${project.id}/test-settings`, {
+    testCommand: 'npm test',
+    testInstall: 'curl-pipe-bash',
+  }, 400);
+  assert.ok(unknownMode.error);
+  const restored = await api('PATCH', `/api/projects/${project.id}/test-settings`, { testCommand: 'npm test', testInstall: 'auto' });
+  assert.equal(restored.testCommand, 'npm test');
+  assert.equal(restored.testInstall, 'auto');
+});

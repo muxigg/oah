@@ -4,7 +4,7 @@
 
 ![林地首页](docs/previews/overview.png)
 
-更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png)
+更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png) · [项目设置](docs/previews/project-settings.png)
 
 > 当前是自用 MVP：单机、单人、本地运行。目标是先把「有角色、有边界、有交付」的最小闭环跑顺，不是复刻 Orca 的全部功能。
 
@@ -26,7 +26,7 @@
 - **大雁的受控派工**：只有「大雁（协调者）」运行时会拿到一次性协作徽章，可以在 shell 里运行 `bin/oah-agent.mjs` 查看团队、查看任务详情、批量创建**已指派且带依赖的待办任务**。它不能替护林人验收、合并，也不能直接启动其他同事；徽章在本轮结束时失效。
 - **岗位工具白名单与文件沙箱**：每个岗位可以勾选可用工具（查看文件、改文件、运行命令、受控测试、联网、委派与技能），并选择 DSH 文件沙箱（只读 / 仅工作区 / 完全权限）。DSH 启动时按岗位生成 overlay：未选工具不会注册，文件沙箱由 DSH 强制执行。内置默认：大雁只读＋读/命令；乌鸦只读＋读/联网；猫头鹰只读＋读/命令；园丁鸟、松鼠仅工作区写文件；河狸、啄木鸟、蜜蜂仅工作区＋读/写/命令/受控测试。**8 个内置岗位默认都不再使用完全权限。**
 - **Windows 工作树权限自动修复**：在 Windows 上启动受 DSH 沙箱约束、且开了运行命令的岗位前，工作台会自动检查并给任务工作树补一条当前用户的 FullControl 允许项，解决新 worktree 缺少 `WRITE_OWNER` 导致沙箱启动失败的问题；不改文件内容、所有者或拒绝项。补权记录在 `data/acl-repair/worktree-acl-autofix.jsonl`，并在任务动态显示；失败会阻止开工并给出明确错误。
-- **受控测试执行器（WSL 临时副本隔离）**：需要在工作区里运行 `npm test` 的岗位，可以通过一次性运行徽章调用工作台的固定测试入口，只运行 `package.json` 的 `test` 脚本。Windows 上若有可用的 WSL Ubuntu 和便携 Linux Node，会先把当前任务工作树复制到 `/tmp/oah-test-*`（不含 `.git` 和 `node_modules`），用 Linux Node 运行，结束后清理；不可用时退回本机工作树并在结果里标注。返回真实 stdout / stderr、退出码、耗时与隔离方式，同一任务不能同时跑两轮。命令是 `node bin/oah-test.mjs`。
+- **受控测试执行器（WSL 临时副本隔离）**：岗位可以通过一次性运行徽章，用 `node bin/oah-test.mjs` 调用工作台测试入口。侧边栏「项目设置」可以为当前项目配置单行测试命令（默认 `npm test`，也可以写 `pnpm test` 或 `pnpm run build && pnpm test`）和依赖安装方式（自动识别 pnpm/npm 锁文件、`npm ci`、`npm install`、`pnpm install --frozen-lockfile`、`pnpm install` 或跳过）。Windows 上若有可用的 WSL Ubuntu、便携 Linux Node 和 pnpm，会先把当前任务工作树复制到 `/tmp/oah-test-*`（不含 `.git` 和 `node_modules`），在副本里重新安装 Linux 依赖并运行命令，结束后清理；不修改真实工作树。WSL 不可用时退回本机工作树并在结果里标注，本机回退不会自动安装依赖。返回真实 stdout / stderr、退出码、耗时、隔离方式与执行的安装命令；同一任务不能同时跑两轮。
 - **真实 Agent 运行**：
   - **DeepSeek Harness（默认）**——通过全局 `dsh` 0.3 的 `headless` 模式执行，模型默认 **DeepSeek-V4.1-Flash**（模型 ID `deepseek-flash`，也可在招募时选 DeepSeek-V4-Pro）。支持 NDJSON 实时事件流、工具记录、用量状态、`--session-id` 会话续接；
   - **Claude Code**——本机 2.1.126 已登录时可用。工作台用非交互 `stream-json` 执行，支持实时事件流、会话续接、按岗位通过 `--tools` 限制工具，以及 `usage` token 与 `total_cost_usd` 统计。不提供 DSH 的文件沙箱，默认 `bypassPermissions`，请只用于可信仓库。演示里的同事「小柯」使用 Claude Code；
@@ -48,7 +48,7 @@ npm install -g @deepseek-ai/dsh@latest
 
 > DSH 0.3.0-rc.4 的 `engines` 声明是 Node `^24.22.3 || >=26.13.1`。本机 Windows Node 已于 2026-12-21 从 `24.14.0` 升到 `24.24.0`（官方 zip、SHA256 校验，新版本与原版并存作为回滚；全局包已迁移到新目录，`.npmrc` 与用户 PATH 已更新）。升级后 `pnpm install --frozen-lockfile`、类型检查、构建、20 项后端测试、UI 走查和 DSH/Claude 运行方式探测全部通过，不再有 EBADENGINE 警告。WSL 隔离测试目前仍用独立的 Linux Node 24.14.0。
 
-WSL 隔离测试需要 WSL Ubuntu 和 Linux x64 的 Node 24.14.0。本机已把便携版装到 WSL 的 `~/.local/share/oah/node-v24.14.0-linux-x64`；换机器或重装时运行：
+WSL 隔离测试需要 WSL Ubuntu、Linux x64 的 Node 24.14.0 和 pnpm。本机已把便携版 Node 装到 WSL 的 `~/.local/share/oah/node-v24.14.0-linux-x64`，并在同一目录安装了 pnpm 11.24.0。安装脚本会同时补齐两者；换机器或重装时运行：
 
 ```powershell
 wsl -d Ubuntu -- bash /mnt/d/AI/oah/scripts/setup-wsl-test-node.sh
@@ -101,6 +101,7 @@ pnpm start
 | `OAH_TEST_WSL_DISABLE` | 未设置 | 设为 `1` 关闭 WSL 临时副本测试，退回本机工作树（结果中会明确标注） |
 | `OAH_TEST_WSL_DISTRO` | `Ubuntu` | 用来运行隔离测试的 WSL 发行版 |
 | `OAH_WSL_NODE_DIR` | 空（WSL 内的 `~/.local/share/oah/node-v24.14.0-linux-x64`） | 便携 Linux Node 的安装目录（WSL 内路径） |
+| `OAH_TEST_TIMEOUT_MS` | `360000` | 受控测试的总超时；WSL 脚本内部给依赖安装 120 秒、测试命令 210 秒 |
 | `OAH_CLAUDE_PERMISSION_MODE` | `bypassPermissions` | Claude Code 权限模式；无人值守执行测试时需要较宽权限，建议只用可信仓库 |
 | `OAH_CLAUDE_COMMAND` | `claude` | Claude Code 命令名或完整路径（「运行方式」页会自动探测） |
 | `OAH_BACKUP_AUTO` | `1` | 设为 `0` 关闭每日自动数据库快照；手动备份和恢复仍可用 |
@@ -114,7 +115,7 @@ pnpm start
 - **关于岗位权限**：DSH 每个 run 的 overlay 会按岗位白名单配置 `tool-fs` 的 `read/readImage/write/edit/applyPatch` 开关，并禁用未选工具对应的插件（`tool-pwsh`、`tool-web`、`tool-subagent*`、`tool-workflow`、`tool-skill` 等）；`--permission-mode` 使用岗位的 `sandboxMode`（未设置 `OAH_DSH_PERMISSION_MODE` 时），审批策略仍是 `never`。**这比“工作树隔离”多了真正的工具与文件边界，但不是完整系统沙箱**：它只管文件系统，不限制网络、进程可见性或读取；完全权限的 Agent 仍可能访问工作区外的文件。Claude Code 也会按岗位白名单转换成 `--tools`（如 `Read/Glob/Grep`、`Edit/Write`、`Bash`、`Task` 等），但权限仍是 `bypassPermissions`，**没有 DSH 的文件沙箱**：只读岗位若同时勾了“运行命令”，仍可借 shell 写入工作树。Codex 不受岗位白名单约束，且未实测。
 - **Windows 沙箱的实测边界**：本机 DSH 0.3.0-rc.4 的 `read-only` / `workspace-write` 使用 Windows ACL 沙箱。只读模式已实测拒绝 shell 写入（T-013）；`workspace-write` 下直接运行 `npm test` 会因 `node --test` 需要带管道的子进程而报 `spawn EPERM`。因此开发/测试/运维岗位用「受控测试执行器」运行 `npm test`。文件沙箱只约束 DSH；Claude Code 只有工具白名单，没有文件沙箱；Codex 不受岗位白名单约束。
 - **WSL 临时副本隔离**：可用时，测试执行器把当前任务工作树用 tar 复制到 WSL 的 `/tmp/oah-test-*`（不带 `.git` 和 `node_modules`），用 Linux Node 运行，结束后删除；输出会标注「WSL 隔离副本」，真实任务工作树不会被测试改脏。这解决了 Windows 沙箱的 `spawn EPERM` 和测试污染工作树的问题，但**不是强安全边界**：WSL 里仍能访问 `/mnt` 和网络，只应用于可信仓库；需要 `node_modules` 或原生依赖的项目目前不适用。WSL 不可用、Node 缺失或被 `OAH_TEST_WSL_DISABLE=1` 关闭时会退回本机工作树运行，并在 stdout 前的隔离标签/stderr 中明确标注。
-- **受控测试执行器的限制**：只允许运行 `package.json` 的 `test` 脚本（`npm test`），不提供任意命令执行；令牌只在本轮运行内存中有效；同一任务同时只允许一轮测试，180 秒超时；WSL 副本内也有 165 秒超时。它减少的是 DSH 工具面，并不把测试代码放进受网络与文件系统完全隔离的容器。
+- **受控测试执行器的限制**：只执行当前项目设置在受控测试入口里的单行命令（默认 `npm test`），它仍然是在授权执行项目脚本，不是任意系统命令沙箱；令牌只在本轮运行内存中有效；同一任务同时只允许一轮测试，默认总超时 360 秒（可用 `OAH_TEST_TIMEOUT_MS` 调整），WSL 内依赖安装最多 120 秒、测试命令最多 210 秒。依赖在临时副本里每次重新安装，原生依赖会按 Linux 环境构建（系统需要已有 gcc / make / python3 等工具）。它减少的是 DSH 工具面，并不把测试代码放进受网络与文件系统完全隔离的容器。
 - **Windows ACL 修复记录**：首次实测 `workspace-write` 时，示例仓库报 `SetNamedSecurityInfoW Win32 5`；后来新任务 worktree 也复现同样问题。已用 DSH 的 `diagnose-windows-sandbox-acl` 脚本为示例仓库、对应 worktree 和 worktree 父目录补上当前用户缺少的 `WRITE_OWNER` 控制项并逐一验证。备份、报告与恢复脚本在 `data/acl-repair/`；文件内容与所有者未变。T-014 还观察到：shell 的工作区写权限只在工作树根目录显式授予，写 `docs/verification/` 子目录可能被拒；DSH 的文件工具仍可在沙箱边界内写文件。
 - **新建 worktree 的 ACL 自动修复**：T-014、T-016 曾需要手工给新 worktree 补权限。现在工作台在 Windows 上启动“受 DSH 沙箱约束且岗位允许运行命令”的任务前，会自动运行最小修复：对任务工作树添加当前用户的 FullControl 允许项（补上 `WRITE_OWNER`），保留文件内容、所有者与拒绝项，并验证写入成功。补权记录在 `data/acl-repair/worktree-acl-autofix.jsonl` 并写入任务动态；修复失败会阻止这次启动、任务留在待办并返回明确错误。T-017 验证了全新 worktree 无需手工修复即可直接跑通 WSL 测试。`data/acl-repair/` 里旧的备份、报告与恢复脚本仍保留；`data/` 已被 Git 忽略。
 - **DSH 版本**：PATH 里原来的全局 `dsh` 是 `0.1.1-rc.2`，没有 `--json` / `--session-id`，已直接升级到 `0.3.0-rc.4`；应用会探测版本能力，旧版会显示「需要升级 DSH」而不是悄悄失败。`dsh --version` 现在是 `0.3.0-rc.4`，项目里不再保留第二份本地 DSH 依赖。
@@ -148,8 +149,8 @@ pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 - **DSH 0.3.0-rc.4 · 河狸阿堤 · T-017（自动 ACL 修复回归）**：全新 worktree 未做任何手工权限操作，工作台启动前自动补齐权限并记录 `worktree-acl-autofix.jsonl`；任务随后通过 `oah-test.mjs` 在 WSL 隔离副本跑出 **退出码 0、58/58 通过**，没有遇到 `sandbox-local` / `WRITE_OWNER` / ACL 错误，工作树未产生文件改动。**已验收**。
 - **Claude Code 2.1.126 · 松鼠小柯 · T-018（接入自检）**：从「运行方式」页的一键入口招募（无需改配置）；真实任务输出 `Claude Code 已接入林地。`，1 个回合、**8,308 token**、费用约 **$0.05**，工作树无改动。**已验收**。Claude Code 的 token 与费用已进入用量账本；当前 7 位演示同事中 6 位 DSH，1 位 Claude Code。
 - **DSH 0.1 / 0.3 早期 · 松鼠栗子 · T-003** 与**历史 · 河狸阿堤 · T-001**：T-003 的 README 改写与 T-001 的 Claude Code 标签实现都已验收合并。切换 DSH 前 6 位演示同事全部使用 DSH + `deepseek-flash`；现在新增 Claude Code 同事「小柯」。
-- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（21 组，新增权限体检组合测试；含数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；运行方式页重新探测确认 DSH 0.3.0-rc.4 与 Claude Code 2.1.126 仍可用。
-- **真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，归档架显示 10 项。用量账本读取到 **25 轮真实运行（24 成功、1 失败、283 回合、31 分 56 秒、80,364 token、3 条运行带费用合计 $2.95）**，与接口汇总一致。浏览器实测了运行方式页、Claude Code 一键招募、5 个时间范围选项、自定义日期倒置提示、预算编辑保存（30 轮 / 100,000 Token / $5）和三类超预算告警，页面无运行时错误。演示预算目前运行轮次用到 25/30（83%）、Token 80,364/100,000（80%），两项都显示“接近预算”。T-016 之后真实验证了 WSL 隔离副本测试，T-017 验证了自动 ACL 修复，T-018 验证了 Claude Code 接入。浏览器实测让 Claude 同事「小柯」离职（状态变为已离职、从在岗名册隐藏），再重新邀请回林地，最终恢复在岗。浏览器还实测了「创造一个自定义岗位」窗口的 12 个物种选项（含狐狸、野兔、刺猬、水獭的专属画像和扩展天性提示）。浏览器实测了备份页：服务启动后自动生成当日快照；点「立即备份」得到第二个快照；在备份后新增一个标记岗位，再从手动备份恢复后标记岗位被撤销；恢复前快照自动出现并可通过页面删除，最终留下手动和每日自动两份快照。浏览器实测了权限体检：河狸 + DSH 不显示多余警告；切到 Claude Code 后出现“运行命令不受文件沙箱约束”红色提示；猫头鹰 + DSH 显示“只读 + 运行命令”；岗位编辑页把沙箱改成只读后同时提示只读命令、改文件与只读冲突、Claude Code 无文件沙箱。
+- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（23 组，新增项目测试设置校验与自定义测试命令测试；含权限体检组合、数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；运行方式页重新探测确认 DSH 0.3.0-rc.4 与 Claude Code 2.1.126 仍可用。另用独立夹具在 WSL 临时副本里验证：`npm ci` 自动安装后运行 `npm test`、`pnpm install --frozen-lockfile` 自动安装后运行 `pnpm test`（两者都成功加载 `is-number` 依赖），以及自定义命令 `node custom.js` 生效、跳过安装模式不执行安装。
+- **真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，归档架显示 10 项。用量账本读取到 **25 轮真实运行（24 成功、1 失败、283 回合、31 分 56 秒、80,364 token、3 条运行带费用合计 $2.95）**，与接口汇总一致。浏览器实测了运行方式页、Claude Code 一键招募、5 个时间范围选项、自定义日期倒置提示、预算编辑保存（30 轮 / 100,000 Token / $5）和三类超预算告警，页面无运行时错误。演示预算目前运行轮次用到 25/30（83%）、Token 80,364/100,000（80%），两项都显示“接近预算”。T-016 之后真实验证了 WSL 隔离副本测试，T-017 验证了自动 ACL 修复，T-018 验证了 Claude Code 接入。浏览器实测让 Claude 同事「小柯」离职（状态变为已离职、从在岗名册隐藏），再重新邀请回林地，最终恢复在岗。浏览器还实测了「创造一个自定义岗位」窗口的 12 个物种选项（含狐狸、野兔、刺猬、水獭的专属画像和扩展天性提示）。浏览器实测了备份页：服务启动后自动生成当日快照；点「立即备份」得到第二个快照；在备份后新增一个标记岗位，再从手动备份恢复后标记岗位被撤销；恢复前快照自动出现并可通过页面删除，最终留下手动和每日自动两份快照。浏览器实测了权限体检：河狸 + DSH 不显示多余警告；切到 Claude Code 后出现“运行命令不受文件沙箱约束”红色提示；猫头鹰 + DSH 显示“只读 + 运行命令”；岗位编辑页把沙箱改成只读后同时提示只读命令、改文件与只读冲突、Claude Code 无文件沙箱。浏览器实测了「项目设置」页：6 种依赖安装方式可选；把测试命令改为 `node --test`、依赖安装改为“不安装依赖”，保存并刷新后仍生效；再恢复为 `npm test` + 自动识别。
 
 测试里没有替用户做自动验收，也没有为了看起来通过而删减日志：早期失败过的一轮（例如第一次 DSH 因 Windows 命令行参数里的换行报错）仍保留在数据库历史里。
 
@@ -181,7 +182,7 @@ data/           运行数据（已 gitignore；首次启动自动生成）
 
 建议的下一步顺序：
 
-1. 在 WSL 里补齐依赖安装或改用真正的容器，让带 `node_modules`/原生依赖的仓库也能走隔离测试；把受控测试执行器扩展为可配置的构建/测试命令；
+1. 把 WSL 临时副本进一步换成真正隔离 `/mnt` 与网络的容器；当前已支持在副本里自动安装 npm/pnpm 依赖、构建原生依赖和配置单行测试命令；
 2. 用量账本支持导出、趋势图和预算通知；若 DSH 后续版本返回精确费用字段再接上；
 3. 把「运行方式」页继续扩展成通用接入向导：支持 ACP 兼容 Agent、通用 CLI / HTTP API 模板，不再只能接入内置运行方式；
 4. 桌宠/桌面壳、定时任务、通知与任务永久删除（带二次确认）；更完整的调度（允许大雁提出后续计划或直接触发已满足依赖的任务，但保留护林人的验收门禁）。

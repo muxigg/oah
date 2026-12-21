@@ -17,7 +17,11 @@ export interface Project {
   budgetRuns: number | null;
   budgetTokens: number | null;
   budgetCostUsd: number | null;
+  testCommand: string;
+  testInstall: TestInstallMode;
 }
+
+export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';
 
 export interface ProjectSummary extends Project {
   taskCount: number;

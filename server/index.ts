@@ -206,6 +206,28 @@ app.get('/api/projects/:id', (req, res) => {
   res.json(bundle);
 });
 
+const testSettingsSchema = z.object({
+  testCommand: z
+    .string()
+    .trim()
+    .min(1, '请填写测试命令')
+    .max(300, '测试命令不要超过 300 个字符')
+    .refine((value) => !/[\r\n]/.test(value), '测试命令只能写在一行里'),
+  testInstall: z.enum(['auto', 'none', 'npm-ci', 'npm-install', 'pnpm-frozen', 'pnpm-install']),
+});
+
+app.patch('/api/projects/:id/test-settings', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(testSettingsSchema, req.body);
+  db.prepare('UPDATE projects SET test_command = ?, test_install = ? WHERE id = ?').run(
+    body.testCommand,
+    body.testInstall,
+    project.id,
+  );
+  broadcast('project.updated', { projectId: project.id });
+  res.json(getProject(db, project.id));
+});
+
 function emptyUsageCounts(): UsageCounts {
   return {
     runs: 0,
@@ -1190,7 +1212,11 @@ app.post('/api/agent-tools/tests/run', async (req, res) => {
   if (activeTestRuns.has(task.id)) throw new HttpError(429, '这个任务已经有一轮受控测试在运行了，请等它结束。');
   activeTestRuns.add(task.id);
   try {
-    const result = await runProjectTests(task.worktreePath);
+    const project = requireProject(task.projectId);
+    const result = await runProjectTests(task.worktreePath, {
+      command: project.testCommand,
+      install: project.testInstall,
+    });
     res.json({ result });
   } finally {
     activeTestRuns.delete(task.id);

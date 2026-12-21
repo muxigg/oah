@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * 林地 · 受控测试执行器客户端。
- * Runs the task worktree's declared `npm test` through the workbench, using
- * the ephemeral OAH_AGENT_BADGE injected for the current run.
+ * Runs the current project's configured test command through the workbench,
+ * using the ephemeral OAH_AGENT_BADGE injected for the current run.
  */
 const base = (process.env.OAH_CONTROL_URL || '').replace(/\/$/, '');
 const badge = process.env.OAH_AGENT_BADGE || process.env.OAH_AGENT_TOKEN || '';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.log('用法：node oah-test.mjs\n在当前任务工作树里通过工作台运行 package.json 的 test 脚本（npm test），并返回退出码与输出。');
+  console.log('用法：node oah-test.mjs\n在当前任务工作树里通过工作台运行项目设置的受控测试命令（默认 npm test），并返回退出码与输出。可在「项目设置」里修改命令和依赖安装方式。');
   process.exit(0);
 }
 if (!base || !badge) {
@@ -36,6 +36,7 @@ async function main() {
   const result = payload.result;
   const isolationLabel = result.isolation === 'wsl-temp-copy' ? 'WSL 隔离副本' : '本机工作树';
   console.log(`受控测试（${isolationLabel}）：${result.command}（${result.durationMs} ms）`);
+  if (result.installCommand) console.log(`依赖安装：${result.installCommand}`);
   if (result.isolationNote) console.log(result.isolationNote);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
