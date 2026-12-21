@@ -1,0 +1,1014 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { APP_VERSION, dataDir, port } from './config';
+import {
+  addActivity,
+  getAgent,
+  getProject,
+  getRole,
+  getRun,
+  getTask,
+  listActivity,
+  listAgents,
+  listProjects,
+  listRoles,
+  listRunEvents,
+  listTaskSummaries,
+  mapAgent,
+  mapRun,
+  mapTask,
+  nextTaskCode,
+  nowIso,
+  openDatabase,
+  type DB,
+} from './db';
+import { HttpError } from './errors';
+import { getTaskDiff, validateRepo } from './git';
+import { RunManager } from './runner';
+import { probeRuntimes, runtimeMeta } from './runtimes';
+import { ensureDemoProject, seedBuiltinRoles } from './seed';
+import { runProjectTests } from './testRunner';
+import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
+import { defaultRolePolicy } from '../shared/policy';
+import type { SandboxMode, ToolGroup } from '../shared/policy';
+import type {
+  ProjectBundle,
+  TaskDetail,
+  TaskDiff,
+  UsageByAgent,
+  UsageByModel,
+  UsageCounts,
+  UsageReport,
+  UsageRun,
+} from '../shared/types';
+
+const dir = dataDir();
+const listenPort = port();
+const db: DB = openDatabase(dir);
+seedBuiltinRoles(db);
+ensureDemoProject(db, dir);
+
+/* ------------------------------- event stream ------------------------------ */
+
+const clients = new Set<Response>();
+
+function broadcast(reason: string, payload: Record<string, unknown> = {}): void {
+  const line = `data: ${JSON.stringify({ reason, ...payload, at: nowIso() })}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(line);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+const manager = new RunManager(db, dir, broadcast);
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '1mb' }));
+
+/* --------------------------------- helpers -------------------------------- */
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path?.length ? `${issue.path.join('.')}：` : '';
+    throw new HttpError(400, `${where}${issue?.message || '填写的内容不符合要求'}`);
+  }
+  return parsed.data;
+}
+
+function requireProject(id: string) {
+  const project = getProject(db, id);
+  if (!project) throw new HttpError(404, '没有找到这个栖息地（项目）。');
+  return project;
+}
+
+function requireTask(id: string) {
+  const task = getTask(db, id);
+  if (!task) throw new HttpError(404, '没有找到这项任务。');
+  return task;
+}
+
+function requireAgent(id: string) {
+  const agent = getAgent(db, id);
+  if (!agent) throw new HttpError(404, '没有找到这位同事。');
+  return agent;
+}
+
+function agentLabel(agentId: string | null): string {
+  if (!agentId) return '一位同事';
+  const agent = getAgent(db, agentId);
+  if (!agent) return '一位同事';
+  return agent.name;
+}
+
+/* ----------------------------------- SSE ---------------------------------- */
+
+app.get('/api/stream', (req: Request, res: Response) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(': woodland-crew connected\n\n');
+  clients.add(res);
+  const ping = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      /* cleaned up below */
+    }
+  }, 15_000);
+  req.on('close', () => {
+    clearInterval(ping);
+    clients.delete(res);
+  });
+});
+
+/* --------------------------------- bootstrap ------------------------------- */
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'woodland-crew', version: APP_VERSION });
+});
+
+app.get('/api/runtimes', async (req, res) => {
+  res.json(await probeRuntimes(req.query.refresh === '1'));
+});
+
+app.get('/api/bootstrap', async (_req, res) => {
+  res.json({
+    projects: listProjects(db),
+    roles: listRoles(db),
+    runtimes: await probeRuntimes(),
+    app: { version: APP_VERSION, dataDir: dir, port: listenPort },
+  });
+});
+
+/* --------------------------------- projects -------------------------------- */
+
+const projectSchema = z.object({
+  name: z.string().trim().min(1, '请给栖息地起个名字').max(40, '名字不要超过 40 个字'),
+  repoPath: z.string().trim().min(1, '请填写 Git 仓库路径'),
+  baseBranch: z.string().trim().max(100).optional(),
+});
+
+app.post('/api/projects', (req, res) => {
+  const body = parse(projectSchema, req.body);
+  const repo = validateRepo(body.repoPath, body.baseBranch);
+  const existing = listProjects(db).find(
+    (p) => path.resolve(p.repoPath).toLowerCase() === path.resolve(repo.repoPath).toLowerCase(),
+  );
+  if (existing) throw new HttpError(409, `这个仓库已经住在「${existing.name}」里了。`);
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.prepare('INSERT INTO projects (id, name, repo_path, base_branch, is_demo, created_at) VALUES (?, ?, ?, ?, 0, ?)').run(
+    id,
+    body.name,
+    repo.repoPath,
+    repo.baseBranch,
+    stamp,
+  );
+  addActivity(db, id, 'note', `栖息地「${body.name}」已经准备好。从这里开始安排第一份工作吧。`, { at: stamp });
+  broadcast('project.created', { projectId: id });
+  res.status(201).json(getProject(db, id));
+});
+
+app.get('/api/projects/:id', (req, res) => {
+  const project = requireProject(req.params.id);
+  const allTasks = listTaskSummaries(db, project.id);
+  const bundle: ProjectBundle = {
+    project,
+    agents: listAgents(db, project.id),
+    tasks: allTasks.filter((task) => !task.archivedAt),
+    archivedTasks: allTasks.filter((task) => Boolean(task.archivedAt)),
+    activity: listActivity(db, project.id, 30),
+  };
+  res.json(bundle);
+});
+
+function emptyUsageCounts(): UsageCounts {
+  return { runs: 0, succeeded: 0, failed: 0, cancelled: 0, running: 0, successRate: 0, durationMs: 0, numTurns: 0, costUsd: 0, costAvailableRuns: 0 };
+}
+
+function addUsageRun(counts: UsageCounts, run: { status: string; durationMs: number | null; numTurns: number | null; costUsd: number | null }) {
+  counts.runs += 1;
+  if (run.status === 'succeeded') counts.succeeded += 1;
+  else if (run.status === 'failed') counts.failed += 1;
+  else if (run.status === 'cancelled') counts.cancelled += 1;
+  else counts.running += 1;
+  counts.durationMs += run.durationMs ?? 0;
+  counts.numTurns += run.numTurns ?? 0;
+  if (typeof run.costUsd === 'number') {
+    counts.costUsd += run.costUsd;
+    counts.costAvailableRuns += 1;
+  }
+}
+
+function finalizeUsageCounts(counts: UsageCounts) {
+  const finished = counts.succeeded + counts.failed + counts.cancelled;
+  counts.successRate = finished > 0 ? counts.succeeded / finished : 0;
+}
+
+app.get('/api/projects/:id/usage', (req, res) => {
+  const project = requireProject(req.params.id);
+  const rows = db
+    .prepare(
+      `SELECT r.*, t.code AS task_code, t.title AS task_title,
+              a.name AS agent_name, a.role_id AS agent_role_id, a.model AS agent_model, a.runtime AS agent_runtime
+       FROM runs r
+       JOIN tasks t ON t.id = r.task_id
+       JOIN agents a ON a.id = r.agent_id
+       WHERE t.project_id = ?
+       ORDER BY r.created_at DESC, r.seq DESC`,
+    )
+    .all(project.id) as any[];
+  const rolesById = new Map(listRoles(db).map((role) => [role.id, role]));
+  const projectAgents = listAgents(db, project.id);
+  const agentById = new Map(projectAgents.map((agent) => [agent.id, agent]));
+
+  const modelInfo = (runtime: string, model: string | null) => {
+    const meta = runtimeMeta(runtime as any);
+    const modelId = model || meta?.defaultModel || '';
+    return {
+      runtime: runtime || 'unknown',
+      runtimeLabel: meta?.label || runtime || '未知运行方式',
+      model: modelId,
+      modelLabel: meta?.modelOptions?.find((option) => option.id === modelId)?.label || modelId || '默认模型',
+    };
+  };
+
+  const totals = emptyUsageCounts();
+  const byAgentMap = new Map<string, UsageByAgent>();
+  const byModelMap = new Map<string, UsageByModel>();
+  for (const agent of projectAgents) {
+    const role = rolesById.get(agent.roleId);
+    const info = modelInfo(agent.runtime, agent.model);
+    byAgentMap.set(agent.id, {
+      ...emptyUsageCounts(),
+      agentId: agent.id,
+      name: agent.name,
+      roleTitle: role?.title || '未分配岗位',
+      runtime: info.runtime,
+      modelLabel: info.modelLabel,
+      avgDurationMs: 0,
+    });
+  }
+
+  const recentRuns: UsageRun[] = [];
+  for (const row of rows) {
+    const agent = agentById.get(row.agent_id);
+    const role = agent ? rolesById.get(agent.roleId) : undefined;
+    const runtime = row.runtime || row.agent_runtime || agent?.runtime || 'unknown';
+    const model = row.agent_model || agent?.model || null;
+    const info = modelInfo(runtime, model);
+    const runCounts = {
+      status: row.status as string,
+      durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : null,
+      numTurns: typeof row.num_turns === 'number' ? row.num_turns : null,
+      costUsd: typeof row.cost_usd === 'number' ? row.cost_usd : null,
+    };
+    addUsageRun(totals, runCounts);
+    let agentStats = byAgentMap.get(row.agent_id);
+    if (!agentStats) {
+      agentStats = {
+        ...emptyUsageCounts(),
+        agentId: row.agent_id,
+        name: row.agent_name || '已离开的同事',
+        roleTitle: role?.title || '未知岗位',
+        runtime: info.runtime,
+        modelLabel: info.modelLabel,
+        avgDurationMs: 0,
+      };
+      byAgentMap.set(row.agent_id, agentStats);
+    }
+    addUsageRun(agentStats, runCounts);
+    const modelKey = `${info.runtime}:${info.model}`;
+    let modelStats = byModelMap.get(modelKey);
+    if (!modelStats) {
+      modelStats = { ...emptyUsageCounts(), key: modelKey, runtime: info.runtime, runtimeLabel: info.runtimeLabel, model: info.model, modelLabel: info.modelLabel };
+      byModelMap.set(modelKey, modelStats);
+    }
+    addUsageRun(modelStats, runCounts);
+    if (recentRuns.length < 15) {
+      recentRuns.push({
+        id: row.id,
+        taskId: row.task_id,
+        taskCode: row.task_code,
+        taskTitle: row.task_title,
+        agentId: row.agent_id,
+        agentName: row.agent_name || agent?.name || '已离开的同事',
+        roleTitle: role?.title || '未知岗位',
+        runtime: info.runtime,
+        model: info.model,
+        modelLabel: info.modelLabel,
+        status: row.status,
+        trigger: row.trigger,
+        durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : null,
+        numTurns: typeof row.num_turns === 'number' ? row.num_turns : null,
+        costUsd: typeof row.cost_usd === 'number' ? row.cost_usd : null,
+        createdAt: row.created_at,
+        endedAt: row.ended_at ?? null,
+      });
+    }
+  }
+  finalizeUsageCounts(totals);
+  for (const agent of byAgentMap.values()) {
+    finalizeUsageCounts(agent);
+    const finished = agent.succeeded + agent.failed + agent.cancelled;
+    agent.avgDurationMs = finished > 0 ? Math.round(agent.durationMs / finished) : 0;
+  }
+  for (const model of byModelMap.values()) finalizeUsageCounts(model);
+  const report: UsageReport = {
+    totals,
+    byAgent: [...byAgentMap.values()].sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name, 'zh-Hans-CN')),
+    byModel: [...byModelMap.values()].sort((a, b) => b.runs - a.runs),
+    recentRuns,
+  };
+  res.json(report);
+});
+
+/* ----------------------------------- roles --------------------------------- */
+
+const roleFields = {
+  title: z.string().trim().min(1, '请填写岗位名称').max(40, '岗位名称不要超过 40 个字'),
+  tagline: z.string().trim().min(1, '请写一句岗位信条').max(80, '信条不要超过 80 个字'),
+  mission: z.string().trim().min(1, '请填写岗位使命').max(4000),
+  deliverables: z.string().trim().min(1, '请填写需要交出的东西').max(4000),
+  boundaries: z.string().trim().min(1, '请填写工作边界').max(4000),
+  prompt: z.string().trim().min(1, '请填写工作方式').max(12_000),
+  allowedTools: z.array(z.enum(['read', 'write', 'shell', 'test', 'web', 'delegate'])).max(6).optional(),
+  sandboxMode: z.enum(['read-only', 'workspace-write', 'danger-full-access']).optional(),
+};
+
+const roleCreateSchema = z.object({ species: z.string().trim().min(1, '请选择一种林地动物'), ...roleFields });
+const roleUpdateSchema = z.object(roleFields).partial();
+
+app.get('/api/roles', (_req, res) => {
+  res.json(listRoles(db));
+});
+
+app.post('/api/roles', (req, res) => {
+  const body = parse(roleCreateSchema, req.body);
+  if (!isSpeciesId(body.species)) throw new HttpError(400, '不认识这种林地动物，请从图鉴中选择。');
+  const defaults = defaultRolePolicy(body.species);
+  const allowedTools = [...new Set(body.allowedTools ?? defaults.allowedTools)];
+  const sandboxMode = body.sandboxMode ?? defaults.sandboxMode;
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.prepare(
+    `INSERT INTO roles (id, species, title, tagline, mission, deliverables, boundaries, prompt, allowed_tools, sandbox_mode, is_builtin, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+  ).run(
+    id,
+    body.species,
+    body.title,
+    body.tagline,
+    body.mission,
+    body.deliverables,
+    body.boundaries,
+    body.prompt,
+    JSON.stringify(allowedTools),
+    sandboxMode,
+    stamp,
+    stamp,
+  );
+  broadcast('role.created', { roleId: id });
+  res.status(201).json(getRole(db, id));
+});
+
+app.patch('/api/roles/:id', (req, res) => {
+  const role = getRole(db, req.params.id);
+  if (!role) throw new HttpError(404, '没有找到这个岗位。');
+  const body = parse(roleUpdateSchema, req.body);
+  const next = {
+    title: body.title ?? role.title,
+    tagline: body.tagline ?? role.tagline,
+    mission: body.mission ?? role.mission,
+    deliverables: body.deliverables ?? role.deliverables,
+    boundaries: body.boundaries ?? role.boundaries,
+    prompt: body.prompt ?? role.prompt,
+    allowedTools: body.allowedTools ? [...new Set(body.allowedTools)] : role.allowedTools,
+    sandboxMode: body.sandboxMode ?? role.sandboxMode,
+  };
+  db.prepare(
+    'UPDATE roles SET title = ?, tagline = ?, mission = ?, deliverables = ?, boundaries = ?, prompt = ?, allowed_tools = ?, sandbox_mode = ?, updated_at = ? WHERE id = ?',
+  ).run(
+    next.title,
+    next.tagline,
+    next.mission,
+    next.deliverables,
+    next.boundaries,
+    next.prompt,
+    JSON.stringify(next.allowedTools),
+    next.sandboxMode,
+    nowIso(),
+    role.id,
+  );
+  broadcast('role.updated', { roleId: role.id });
+  res.json(getRole(db, role.id));
+});
+
+/* ---------------------------------- agents --------------------------------- */
+
+const runtimeEnum = z.enum(['claude', 'codex', 'dsh', 'demo']);
+const agentCreateSchema = z.object({
+  roleId: z.string().min(1),
+  name: z.string().trim().min(1, '请给这位同事起个名字').max(24, '名字不要超过 24 个字'),
+  runtime: runtimeEnum,
+  model: z.string().trim().max(100).optional().nullable(),
+});
+const agentUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(24).optional(),
+    runtime: runtimeEnum.optional(),
+    model: z.string().trim().max(100).optional().nullable(),
+  })
+  .partial();
+
+app.post('/api/projects/:id/agents', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(agentCreateSchema, req.body);
+  const role = getRole(db, body.roleId);
+  if (!role) throw new HttpError(400, '请先从岗位图鉴里选一位同事。');
+  if (!runtimeMeta(body.runtime)) throw new HttpError(400, '不认识这种工作方式。');
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.prepare('INSERT INTO agents (id, project_id, role_id, name, runtime, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    id,
+    project.id,
+    role.id,
+    body.name,
+    body.runtime,
+    body.model?.trim() || null,
+    stamp,
+  );
+  addActivity(db, project.id, 'join', `${SPECIES[role.species].callName} · ${body.name} 加入了林地，成为${role.title}。`, {
+    agentId: id,
+    at: stamp,
+  });
+  broadcast('agent.created', { projectId: project.id, agentId: id });
+  res.status(201).json(getAgent(db, id));
+});
+
+app.get('/api/agents/:id', (req, res) => {
+  const agent = requireAgent(req.params.id);
+  const project = requireProject(agent.projectId);
+  const role = getRole(db, agent.roleId);
+  if (!role) throw new HttpError(404, '找不到这位同事的岗位说明。');
+  const tasks = listTaskSummaries(db, project.id).filter((t) => t.assigneeAgentId === agent.id);
+  const activity = listActivity(db, project.id, 200).filter((a) => a.agentId === agent.id).slice(0, 12);
+  res.json({
+    agent,
+    role,
+    project,
+    tasks,
+    stats: {
+      done: tasks.filter((t) => t.status === 'done').length,
+      open: tasks.filter((t) => t.status !== 'done').length,
+      awaitingReview: tasks.filter((t) => t.status === 'awaiting_review').length,
+    },
+    recentActivity: activity,
+  });
+});
+
+app.patch('/api/agents/:id', (req, res) => {
+  const agent = requireAgent(req.params.id);
+  const body = parse(agentUpdateSchema, req.body);
+  if (body.runtime && body.runtime !== agent.runtime) {
+    const active = db.prepare("SELECT id FROM runs WHERE agent_id = ? AND status IN ('queued','running') LIMIT 1").get(agent.id);
+    if (active) throw new HttpError(409, '这位同事还在工作，等它忙完再更换运行方式。');
+  }
+  const name = body.name ?? agent.name;
+  const runtime = body.runtime ?? agent.runtime;
+  const model = body.model === undefined ? agent.model : body.model?.trim() || null;
+  db.prepare('UPDATE agents SET name = ?, runtime = ?, model = ? WHERE id = ?').run(name, runtime, model, agent.id);
+  broadcast('agent.updated', { agentId: agent.id, projectId: agent.projectId });
+  res.json(getAgent(db, agent.id));
+});
+
+/* ---------------------------------- tasks ---------------------------------- */
+
+const priorityEnum = z.enum(['low', 'normal', 'high']);
+const taskCreateSchema = z.object({
+  title: z.string().trim().min(1, '请写一个任务标题').max(100, '标题不要超过 100 个字'),
+  brief: z.string().trim().max(20_000).optional().default(''),
+  acceptance: z.string().trim().max(12_000).optional().default(''),
+  assigneeAgentId: z.string().nullable().optional(),
+  priority: priorityEnum.optional().default('normal'),
+  dependsOn: z.array(z.string()).max(20).optional().default([]),
+});
+const taskUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(100).optional(),
+    brief: z.string().trim().max(20_000).optional(),
+    acceptance: z.string().trim().max(12_000).optional(),
+    assigneeAgentId: z.string().nullable().optional(),
+    priority: priorityEnum.optional(),
+    dependsOn: z.array(z.string()).max(20).optional(),
+  })
+  .partial();
+const feedbackSchema = z.object({ message: z.string().trim().min(1, '请写下修改意见').max(12_000) });
+const approveSchema = z.object({ autoStartDependents: z.boolean().optional().default(false) });
+
+function validateDependencies(projectId: string, rawDependencies: string[], selfId?: string): string[] {
+  const dependencies = [...new Set(rawDependencies)];
+  for (const dependencyId of dependencies) {
+    if (dependencyId === selfId) throw new HttpError(400, '一项任务不能把未来的自己当作前置任务。');
+    const dependency = getTask(db, dependencyId);
+    if (!dependency || dependency.projectId !== projectId) {
+      throw new HttpError(400, '前置任务不存在，或者不属于当前栖息地。');
+    }
+    if (selfId) {
+      const seen = new Set<string>();
+      const stack = [dependencyId];
+      while (stack.length) {
+        const current = stack.pop()!;
+        if (current === selfId) throw new HttpError(400, '这些前置关系会形成一个循环，请检查任务依赖。');
+        if (seen.has(current)) continue;
+        seen.add(current);
+        const currentTask = getTask(db, current);
+        if (currentTask) stack.push(...currentTask.dependsOn);
+      }
+    }
+  }
+  return dependencies;
+}
+
+app.post('/api/projects/:id/tasks', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(taskCreateSchema, req.body);
+  let assignee: ReturnType<typeof getAgent> = null;
+  if (body.assigneeAgentId) {
+    assignee = getAgent(db, body.assigneeAgentId);
+    if (!assignee || assignee.projectId !== project.id) throw new HttpError(400, '指定的同事不属于这个栖息地。');
+  }
+  const dependsOn = validateDependencies(project.id, body.dependsOn);
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.exec('BEGIN IMMEDIATE');
+  let code = '';
+  try {
+    code = nextTaskCode(db, project.id);
+    db.prepare(
+      `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
+    ).run(id, project.id, code, body.title, body.brief, body.acceptance, assignee?.id ?? null, body.priority, JSON.stringify(dependsOn), stamp, stamp);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  const dependencyCodes = dependsOn.map((depId) => getTask(db, depId)?.code).filter(Boolean);
+  addActivity(
+    db,
+    project.id,
+    'task',
+    `${assignee ? `新任务「${body.title}」交给了 ${assignee.name}，等待开工` : `新任务「${body.title}」放进了待办，还没指定同事`}${
+      dependencyCodes.length ? `；先等 ${dependencyCodes.join('、')} 完成并验收` : ''
+    }。`,
+    { taskId: id, agentId: assignee?.id ?? null, at: stamp },
+  );
+  broadcast('task.created', { taskId: id, projectId: project.id });
+  res.status(201).json(getTask(db, id));
+});
+
+app.get('/api/tasks/:id', (req, res) => {
+  const task = requireTask(req.params.id);
+  const project = requireProject(task.projectId);
+  const agent = task.assigneeAgentId ? getAgent(db, task.assigneeAgentId) : null;
+  const role = agent ? getRole(db, agent.roleId) : null;
+  const runRows = db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY seq ASC').all(task.id) as any[];
+  const runs = runRows.map((r) => ({ ...mapRun(r), events: listRunEvents(db, r.id) }));
+  const diff = getTaskDiff(task);
+  const detail: TaskDetail = { task, agent, role, runs, diff, project };
+  res.json(detail);
+});
+
+app.patch('/api/tasks/:id', (req, res) => {
+  const task = requireTask(req.params.id);
+  if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它，再修改任务。');
+  if (task.status === 'in_progress') throw new HttpError(409, '这位同事正在工作，等这一轮结束再修改任务说明。');
+  const body = parse(taskUpdateSchema, req.body);
+  let assigneeId = task.assigneeAgentId;
+  if (body.assigneeAgentId !== undefined) {
+    if (body.assigneeAgentId) {
+      const agent = getAgent(db, body.assigneeAgentId);
+      if (!agent || agent.projectId !== task.projectId) throw new HttpError(400, '指定的同事不属于这个栖息地。');
+      if (task.status !== 'todo' && task.status !== 'blocked') {
+        throw new HttpError(409, '任务已经有过交付，就不能再换负责人了。');
+      }
+      assigneeId = agent.id;
+    } else {
+      if (task.status !== 'todo' && task.status !== 'blocked') throw new HttpError(409, '任务已经有过交付，不能撤回负责人。');
+      assigneeId = null;
+    }
+  }
+  const dependsOn = body.dependsOn !== undefined ? validateDependencies(task.projectId, body.dependsOn, task.id) : task.dependsOn;
+  const next = {
+    title: body.title ?? task.title,
+    brief: body.brief ?? task.brief,
+    acceptance: body.acceptance ?? task.acceptance,
+    priority: body.priority ?? task.priority,
+    assigneeId,
+    dependsOn,
+  };
+  db.prepare(
+    'UPDATE tasks SET title = ?, brief = ?, acceptance = ?, priority = ?, assignee_agent_id = ?, depends_on = ?, updated_at = ? WHERE id = ?',
+  ).run(next.title, next.brief, next.acceptance, next.priority, next.assigneeId, JSON.stringify(next.dependsOn), nowIso(), task.id);
+  broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
+  res.json(getTask(db, task.id));
+});
+
+app.post('/api/tasks/:id/start', (req, res) => {
+  const task = requireTask(req.params.id);
+  const kind = task.status === 'blocked' ? 'retry' : 'dispatch';
+  const run = manager.startTask(task.id, kind);
+  res.status(202).json(run);
+});
+
+app.post('/api/tasks/:id/feedback', (req, res) => {
+  const task = requireTask(req.params.id);
+  const body = parse(feedbackSchema, req.body);
+  const run = manager.startTask(task.id, 'feedback', body.message);
+  res.status(202).json(run);
+});
+
+app.post('/api/tasks/:id/approve', (req, res) => {
+  requireTask(req.params.id);
+  const body = parse(approveSchema, req.body ?? {});
+  res.json(manager.approveTask(req.params.id, { autoStartDependents: body.autoStartDependents }));
+});
+
+app.post('/api/tasks/:id/archive', (req, res) => {
+  const task = requireTask(req.params.id);
+  if (task.archivedAt) throw new HttpError(409, '这项任务已经在归档里了。');
+  if (task.status === 'in_progress') throw new HttpError(409, '同事还在处理这项任务，等这一轮结束或叫停后才能归档。');
+  const pending = db.prepare("SELECT id FROM runs WHERE task_id = ? AND status IN ('queued','running') LIMIT 1").get(task.id);
+  if (pending) throw new HttpError(409, '这项任务还有一轮工作没有结束，暂时不能归档。');
+  if (task.status !== 'done') {
+    const dependents = listTaskSummaries(db, task.projectId).filter(
+      (candidate) => !candidate.archivedAt && candidate.id !== task.id && candidate.dependsOn.includes(task.id),
+    );
+    if (dependents.length > 0) {
+      throw new HttpError(409, `还有 ${dependents.map((item) => item.code).join('、')} 把这项任务当作前置任务，先处理它们再归档。`);
+    }
+  }
+  const stamp = nowIso();
+  db.prepare('UPDATE tasks SET archived_at = ?, updated_at = ? WHERE id = ?').run(stamp, stamp, task.id);
+  addActivity(db, task.projectId, 'task', `护林人把「${task.title}」收进了归档。`, { taskId: task.id, at: stamp });
+  broadcast('task.archived', { taskId: task.id, projectId: task.projectId });
+  res.json(getTask(db, task.id));
+});
+
+app.post('/api/tasks/:id/unarchive', (req, res) => {
+  const task = requireTask(req.params.id);
+  if (!task.archivedAt) throw new HttpError(409, '这项任务没有被归档。');
+  const stamp = nowIso();
+  db.prepare('UPDATE tasks SET archived_at = NULL, updated_at = ? WHERE id = ?').run(stamp, task.id);
+  addActivity(db, task.projectId, 'task', `护林人把「${task.title}」从归档里带了回来。`, { taskId: task.id, at: stamp });
+  broadcast('task.unarchived', { taskId: task.id, projectId: task.projectId });
+  res.json(getTask(db, task.id));
+});
+
+app.post('/api/tasks/:id/cancel', (req, res) => {
+  const task = requireTask(req.params.id);
+  const row = db
+    .prepare("SELECT id FROM runs WHERE task_id = ? AND status IN ('queued','running') ORDER BY seq DESC LIMIT 1")
+    .get(task.id) as any;
+  if (!row) throw new HttpError(409, '这项任务现在没有正在进行的工作。');
+  const run = manager.cancelRun(row.id, 'user');
+  res.json(run);
+});
+
+app.post('/api/runs/:id/cancel', (req, res) => {
+  res.json(manager.cancelRun(req.params.id, 'user'));
+});
+
+/* ----------------------------- coordinator tools --------------------------- */
+
+const coordinatorTaskSchema = z.object({
+  key: z.string().trim().regex(/^[A-Za-z0-9_-]{1,32}$/, 'key 只能使用字母、数字、下划线或连字符').optional(),
+  title: z.string().trim().min(1, '任务标题不能为空').max(100, '任务标题不能超过 100 个字'),
+  brief: z.string().trim().max(20_000).optional().default(''),
+  acceptance: z.string().trim().max(12_000).optional().default(''),
+  assignee: z.string().trim().max(100).optional(),
+  priority: z.enum(['low', 'normal', 'high']).optional().default('normal'),
+  dependsOn: z.array(z.string().trim().min(1)).max(20).optional().default([]),
+});
+
+const coordinatorBatchSchema = z.object({
+  tasks: z.array(coordinatorTaskSchema).min(1, '至少创建一项任务').max(8, '一次最多创建 8 项任务'),
+});
+
+function requireAgentTool(req: Request) {
+  const header = req.headers.authorization || '';
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const token = bearer || String(req.headers['x-oah-agent-token'] || '');
+  const session = manager.resolveAgentToken(token);
+  if (!session) throw new HttpError(401, '协作工具令牌无效或已失效。');
+  const agent = getAgent(db, session.agentId);
+  const role = agent ? getRole(db, agent.roleId) : null;
+  if (!agent || !role) throw new HttpError(403, '找不到这次运行对应的岗位。');
+  return { session, agent, role };
+}
+
+function requireCoordinatorTool(req: Request) {
+  const context = requireAgentTool(req);
+  if (context.role.species !== 'goose') throw new HttpError(403, '只有协调者（大雁）可以使用团队协作工具。');
+  return context;
+}
+
+app.get('/api/agent-tools/context', (req, res) => {
+  const { session, agent, role } = requireCoordinatorTool(req);
+  const project = requireProject(session.projectId);
+  const allTasks = listTaskSummaries(db, project.id).filter((task) => !task.archivedAt);
+  const idToCode = new Map(allTasks.map((task) => [task.id, task.code]));
+  const agents = listAgents(db, project.id);
+  const roleById = new Map(listRoles(db).map((item) => [item.id, item]));
+  const team = agents.map((member) => {
+    const memberRole = roleById.get(member.roleId);
+    const species = memberRole ? SPECIES[memberRole.species] : null;
+    const meta = runtimeMeta(member.runtime);
+    const modelId = member.model || meta?.defaultModel || null;
+    const modelLabel = modelId ? meta?.modelOptions?.find((option) => option.id === modelId)?.label || modelId : null;
+    const busy = allTasks.find((task) => task.assigneeAgentId === member.id && task.status === 'in_progress');
+    return {
+      id: member.id,
+      name: member.name,
+      roleId: member.roleId,
+      callName: species?.callName || '',
+      title: memberRole?.title || '',
+      runtime: member.runtime,
+      runtimeLabel: meta?.label || member.runtime,
+      model: modelId,
+      modelLabel,
+      busyWith: busy?.code || null,
+    };
+  });
+  const tasks = allTasks.map((task) => {
+    const assignee = task.assigneeAgentId ? getAgent(db, task.assigneeAgentId) : null;
+    return {
+      id: task.id,
+      code: task.code,
+      title: task.title,
+      status: task.status,
+      priority: task.priority,
+      assignee: assignee ? { id: assignee.id, name: assignee.name } : null,
+      dependsOn: task.dependsOn.map((id) => idToCode.get(id) || id),
+      brief: task.brief,
+      acceptance: task.acceptance,
+      latestSummary: (task.latestRun?.summary || '').slice(0, 8000),
+      latestError: task.latestRun?.error || '',
+      updatedAt: task.updatedAt,
+    };
+  });
+  res.json({
+    you: { id: agent.id, name: agent.name, role: { species: role.species, title: role.title } },
+    project: { id: project.id, name: project.name, baseBranch: project.baseBranch },
+    team,
+    tasks,
+  });
+});
+
+app.post('/api/agent-tools/tasks', (req, res) => {
+  const { session, agent } = requireCoordinatorTool(req);
+  const project = requireProject(session.projectId);
+  const body = parse(coordinatorBatchSchema, req.body);
+  const agents = listAgents(db, project.id);
+  const existing = listTaskSummaries(db, project.id).filter((task) => !task.archivedAt);
+  const existingByCode = new Map(existing.map((task) => [task.code.toUpperCase(), task]));
+  const idToCode = new Map(existing.map((task) => [task.id, task.code]));
+  const ids: string[] = body.tasks.map(() => randomUUID());
+  const keyToId = new Map<string, string>();
+  const lowerKeyToId = new Map<string, string>();
+
+  body.tasks.forEach((spec, index) => {
+    if (!spec.key) return;
+    const normalizedKey = spec.key.toLowerCase();
+    if (keyToId.has(spec.key) || lowerKeyToId.has(normalizedKey) || existingByCode.has(spec.key.toUpperCase())) {
+      throw new HttpError(400, `key「${spec.key}」重复，或者和已有任务编号冲突。`);
+    }
+    keyToId.set(spec.key, ids[index]);
+    lowerKeyToId.set(normalizedKey, ids[index]);
+  });
+  const newIdSet = new Set(ids);
+
+  const prepared = body.tasks.map((spec, index) => {
+    let assignee: ReturnType<typeof getAgent> = null;
+    const wantedAssignee = spec.assignee;
+    if (wantedAssignee) {
+      const matches = agents.filter(
+        (candidate) => candidate.id === wantedAssignee || candidate.name === wantedAssignee || candidate.name.toLowerCase() === wantedAssignee.toLowerCase(),
+      );
+      if (matches.length === 0) {
+        throw new HttpError(400, `找不到同事「${wantedAssignee}」。可以先运行 team 查看可用的名字和 id。`);
+      }
+      if (matches.length > 1) throw new HttpError(400, `同事名字「${wantedAssignee}」不唯一，请改用 team 里显示的 id。`);
+      assignee = matches[0];
+    }
+    const dependencyIds: string[] = [];
+    for (const rawReference of spec.dependsOn) {
+      const reference = rawReference.trim();
+      if (!reference) continue;
+      const byCode = existingByCode.get(reference.toUpperCase());
+      if (byCode) {
+        dependencyIds.push(byCode.id);
+        continue;
+      }
+      const byKey = keyToId.get(reference) || lowerKeyToId.get(reference.toLowerCase());
+      if (byKey) {
+        if (byKey === ids[index]) throw new HttpError(400, `任务「${spec.title}」不能把自己的 key 当作前置依赖。`);
+        dependencyIds.push(byKey);
+        continue;
+      }
+      throw new HttpError(400, `前置依赖「${reference}」不存在。请使用现有任务编号（例如 T-004）或同一批任务的 key。`);
+    }
+    return { id: ids[index], spec, assignee, dependencyIds: [...new Set(dependencyIds)] };
+  });
+
+  // Check cycles among tasks of this batch before touching the database.
+  const batchGraph = new Map<string, string[]>();
+  for (const item of prepared) batchGraph.set(item.id, item.dependencyIds.filter((id) => newIdSet.has(id)));
+  const marks = new Map<string, 1 | 2>();
+  const visit = (id: string) => {
+    const mark = marks.get(id);
+    if (mark === 1) throw new HttpError(400, '这批任务的 dependsOn 形成了一个循环，请调整前置关系。');
+    if (mark === 2) return;
+    marks.set(id, 1);
+    for (const dependencyId of batchGraph.get(id) || []) visit(dependencyId);
+    marks.set(id, 2);
+  };
+  for (const item of prepared) visit(item.id);
+
+  const stamp = nowIso();
+  const createdIds: string[] = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const item of prepared) {
+      const code = nextTaskCode(db, project.id);
+      const { spec, assignee } = item;
+      db.prepare(
+        `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
+      ).run(item.id, project.id, code, spec.title, spec.brief, spec.acceptance, assignee?.id ?? null, spec.priority, JSON.stringify(item.dependencyIds), stamp, stamp);
+      idToCode.set(item.id, code);
+      createdIds.push(item.id);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  const created = createdIds.map((id) => getTask(db, id)!);
+  for (const item of prepared) {
+    const task = getTask(db, item.id)!;
+    const dependencyCodes = item.dependencyIds.map((id) => idToCode.get(id) || id);
+    addActivity(
+      db,
+      project.id,
+      'task',
+      `大雁 ${agent.name} 为团队安排了「${task.title}」${item.assignee ? `，交给 ${item.assignee.name}` : '（待指派）'}${
+        dependencyCodes.length ? `；先等 ${dependencyCodes.join('、')} 完成并验收` : ''
+      }。`,
+      { agentId: agent.id, taskId: task.id, at: stamp },
+    );
+    broadcast('task.created', { taskId: task.id, projectId: project.id, byAgentId: agent.id });
+  }
+
+  res.status(201).json({
+    tasks: created.map((task, index) => {
+      const item = prepared[index];
+      return {
+        id: task.id,
+        code: task.code,
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        assignee: item.assignee ? { id: item.assignee.id, name: item.assignee.name } : null,
+        dependsOn: item.dependencyIds.map((id) => idToCode.get(id) || id),
+        brief: task.brief,
+        acceptance: task.acceptance,
+      };
+    }),
+  });
+});
+
+const activeTestRuns = new Set<string>();
+
+app.post('/api/agent-tools/tests/run', async (req, res) => {
+  const { session, role } = requireAgentTool(req);
+  if (!role.allowedTools.includes('test') || !role.allowedTools.includes('shell')) {
+    throw new HttpError(403, '这个岗位没有「受控测试」权限。');
+  }
+  const task = requireTask(session.taskId);
+  const run = getRun(db, session.runId);
+  if (task.projectId !== session.projectId || task.assigneeAgentId !== session.agentId) {
+    throw new HttpError(403, '这个任务不属于当前运行。');
+  }
+  if (task.status !== 'in_progress' || !run || run.status !== 'running') {
+    throw new HttpError(409, '只有正在进行的任务才能运行受控测试。');
+  }
+  if (!task.worktreePath || !fs.existsSync(task.worktreePath)) {
+    throw new HttpError(409, '任务还没有可用的工作树。');
+  }
+  if (activeTestRuns.has(task.id)) throw new HttpError(429, '这个任务已经有一轮受控测试在运行了，请等它结束。');
+  activeTestRuns.add(task.id);
+  try {
+    const result = await runProjectTests(task.worktreePath);
+    res.json({ result });
+  } finally {
+    activeTestRuns.delete(task.id);
+  }
+});
+
+/* ----------------------------------- 404 ----------------------------------- */
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: '没有这个接口。' });
+});
+
+/* --------------------------------- static UI -------------------------------- */
+
+const clientDir = path.resolve(process.cwd(), 'dist', 'client');
+if (fs.existsSync(clientDir)) {
+  app.use(express.static(clientDir, { index: false }));
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && req.accepts('html')) {
+      res.sendFile(path.join(clientDir, 'index.html'));
+    } else {
+      next();
+    }
+  });
+} else {
+  app.get('/', (_req, res) => {
+    res
+      .type('text/plain; charset=utf-8')
+      .send('林地同事 API 已启动。前端还没有构建，请运行 pnpm build 后再试，或者使用 pnpm dev 进入开发模式。');
+  });
+}
+
+/* -------------------------------- error handler ----------------------------- */
+
+app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (res.headersSent) return;
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message, details: error.details });
+    return;
+  }
+  if (error?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: '请求里的 JSON 格式不正确。' });
+    return;
+  }
+  console.error('[woodland-crew] unexpected error', error);
+  res.status(500).json({ error: error instanceof Error ? error.message : '工作台遇到一个意外错误。' });
+});
+
+/* ---------------------------------- startup --------------------------------- */
+
+const server = app.listen(listenPort, '127.0.0.1', () => {
+  console.log(`[woodland-crew] 林地同事已醒来 → http://127.0.0.1:${listenPort}`);
+  console.log(`[woodland-crew] 数据目录：${dir}`);
+});
+
+server.on('error', (error: any) => {
+  if (error?.code === 'EADDRINUSE') {
+    console.error(`[woodland-crew] 端口 ${listenPort} 已被占用。可以设置 OAH_PORT 换一个端口。`);
+  } else {
+    console.error('[woodland-crew] 服务启动失败', error);
+  }
+  process.exitCode = 1;
+});
+
+let closing = false;
+async function close(): Promise<void> {
+  if (closing) return;
+  closing = true;
+  await manager.shutdown();
+  for (const res of clients) {
+    try {
+      res.end();
+    } catch {
+      /* ignore */
+    }
+  }
+  server.close(() => {
+    try {
+      db.close();
+    } catch {
+      /* ignore */
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 800).unref();
+}
+
+process.on('SIGINT', () => void close());
+process.on('SIGTERM', () => void close());

@@ -1,0 +1,557 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '..');
+let tmp = '';
+let repo = '';
+let dataDir = '';
+let port = 0;
+let base = '';
+let server: ChildProcess;
+let logs = '';
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const address = s.address();
+      const p = typeof address === 'object' && address ? address.port : 0;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+async function waitFor<T>(label: string, check: () => Promise<T | null | undefined | false>, ms = 15_000): Promise<T> {
+  const started = Date.now();
+  let lastError = '';
+  while (Date.now() - started < ms) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  throw new Error(`等待超时：${label}${lastError ? `（${lastError}）` : ''}\n--- server logs ---\n${logs}`);
+}
+
+async function api(method: string, url: string, body?: unknown, expected = 200): Promise<any> {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: any = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  assert.equal(res.status, expected, `${method} ${url} -> ${res.status}: ${text}`);
+  return data;
+}
+
+function git(args: string[], cwd = repo) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
+  return (r.stdout || '').trim();
+}
+
+before(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-crew-test-'));
+  repo = path.join(tmp, 'repo');
+  dataDir = path.join(tmp, 'data');
+  fs.cpSync(path.join(root, 'examples', 'forest-notes'), repo, { recursive: true });
+  git(['init', '-q', '-b', 'main'], repo);
+  git(['config', 'user.email', 'test@woodland.local'], repo);
+  git(['config', 'user.name', 'Woodland Test'], repo);
+  git(['add', '.'], repo);
+  git(['commit', '-q', '-m', 'init'], repo);
+  port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      OAH_PORT: String(port),
+      OAH_DATA_DIR: dataDir,
+      OAH_SEED_DEMO: '0',
+      OAH_DEMO_DELAY_MS: '25',
+      OAH_RUN_TIMEOUT_MS: '20000',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  server.stdout?.on('data', (chunk) => (logs += chunk.toString()));
+  server.stderr?.on('data', (chunk) => (logs += chunk.toString()));
+  await waitFor('服务启动', async () => {
+    const res = await fetch(`${base}/api/health`);
+    return res.ok;
+  });
+});
+
+after(async () => {
+  if (server && !server.killed) {
+    server.kill();
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        try {
+          server.kill('SIGKILL');
+        } catch {}
+        resolve();
+      }, 2000);
+      server.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } catch {}
+});
+
+test('首次启动有空数据库、八张岗位卡与运行方式探测', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  assert.equal(boot.projects.length, 0);
+  assert.equal(boot.roles.length, 8);
+  assert.deepEqual(
+    boot.roles.map((r: any) => r.species).sort(),
+    ['beaver', 'bee', 'bowerbird', 'crow', 'goose', 'owl', 'squirrel', 'woodpecker'],
+  );
+  assert.ok(boot.runtimes.some((r: any) => r.id === 'demo' && r.available));
+  assert.ok(boot.runtimes.some((r: any) => r.id === 'claude'));
+  const dsh = boot.runtimes.find((r: any) => r.id === 'dsh');
+  assert.equal(dsh.available, true);
+  assert.equal(dsh.defaultModel, 'deepseek-flash');
+  assert.equal(dsh.supportsModel, true);
+  assert.equal(dsh.supportsResume, true);
+  assert.ok(dsh.modelOptions.some((o: any) => o.id === 'deepseek-flash' && o.label === 'DeepSeek-V4.1-Flash'));
+  assert.equal(boot.app.port, port);
+});
+
+test('可以连接 Git 仓库、招募同事、创建任务并走完一次彩排交付与验收合并', async () => {
+  const project = await api('POST', '/api/projects', { name: '测试栖息地', repoPath: repo }, 201);
+  assert.equal(project.baseBranch, 'main');
+  const roles = (await api('GET', '/api/roles')) as any[];
+  const beaver = roles.find((r) => r.id === 'beaver');
+  assert.ok(beaver);
+  await api('POST', '/api/projects', { name: '重复的仓库', repoPath: repo }, 409);
+  const bad = await api('POST', '/api/projects', { name: '空名字', repoPath: '' }, 400);
+  assert.match(bad.error, /Git 仓库路径/);
+});
+
+test('完整任务流', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((r: any) => r.id === 'beaver');
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: '阿堤',
+    runtime: 'demo',
+  }, 201);
+  assert.equal(agent.runtime, 'demo');
+
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '给林间便签写下第一份交付记录',
+    brief: '走通彩排流程。',
+    acceptance: '交付记录进入 docs/crew-notes/T-001.md。',
+    assigneeAgentId: agent.id,
+    priority: 'high',
+  }, 201);
+  assert.equal(task.code, 'T-001');
+  assert.equal(task.status, 'todo');
+
+  const started = await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  assert.equal(started.seq, 1);
+  assert.equal(started.status, 'queued');
+
+  const finished = await waitFor('彩排交付完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal(finished.runs.length, 1);
+  assert.equal(finished.runs[0].status, 'succeeded');
+  assert.equal(finished.runs[0].runtime, 'demo');
+  assert.match(finished.runs[0].summary, /彩排交付完成/);
+  assert.ok(finished.runs[0].events.length >= 3);
+  assert.ok(finished.runs[0].events.some((e: any) => e.kind === 'tool'));
+  assert.equal(finished.diff.files[0].path, 'docs/crew-notes/T-001.md');
+  assert.equal(finished.diff.files[0].status, 'added');
+  assert.ok(finished.diff.diff.includes('+++ b/docs/crew-notes/T-001.md'));
+  assert.ok(finished.diff.additions > 5);
+  assert.ok(finished.task.branch.startsWith('oah/t-001-'));
+  assert.ok(fs.existsSync(finished.task.worktreePath));
+  assert.ok(!fs.existsSync(path.join(repo, 'docs', 'crew-notes', 'T-001.md')), '验收前主分支不应出现交付文件');
+
+  const feedback = await api('POST', `/api/tasks/${task.id}/feedback`, { message: '请再确认一下记录里的分支信息。' }, 202);
+  assert.equal(feedback.seq, 2);
+  assert.equal(feedback.trigger, 'feedback');
+  const afterFeedback = await waitFor('第二轮彩排交付完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' && detail.runs.length === 2 ? detail : null;
+  });
+  assert.equal(afterFeedback.runs[1].status, 'succeeded');
+  assert.equal(afterFeedback.runs[1].feedback, '请再确认一下记录里的分支信息。');
+  assert.ok(afterFeedback.runs[1].events.some((e: any) => e.kind === 'system'));
+
+  const approved = await api('POST', `/api/tasks/${task.id}/approve`, {});
+  assert.equal(approved.task.status, 'done');
+  assert.ok(approved.task.mergeCommit);
+  assert.ok(fs.existsSync(path.join(repo, 'docs', 'crew-notes', 'T-001.md')), '验收后主分支应有交付文件');
+  const log = git(['log', '--oneline', '-5']);
+  assert.match(log, /merge: T-001/);
+  assert.match(log, /oah: T-001/);
+  const branch = git(['branch', '--show-current']);
+  assert.equal(branch, 'main');
+  assert.equal(git(['status', '--porcelain']), '');
+  await api('POST', `/api/tasks/${task.id}/approve`, {}, 409);
+});
+
+test('退回修改再开工、取消也能回到正确状态', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const woodpecker = boot.roles.find((r: any) => r.id === 'woodpecker');
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: woodpecker.id,
+    name: '小镰',
+    runtime: 'demo',
+  }, 201);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '为第一条便签写一个取消彩排',
+    assigneeAgentId: agent.id,
+  }, 201);
+  const wrong = await api('POST', `/api/tasks/${task.id}/feedback`, { message: '还没开始呢' }, 409);
+  assert.match(wrong.error, /待验收/);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  const cancelled = await api('POST', `/api/tasks/${task.id}/cancel`, {});
+  assert.equal(cancelled.id, (await api('GET', `/api/tasks/${task.id}`)).runs[0].id);
+  const afterCancel = await waitFor('任务取消后回到待办', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'todo' && detail.runs[0].status === 'cancelled' ? detail : null;
+  });
+  assert.match(afterCancel.runs[0].error, /叫停/);
+  assert.equal(afterCancel.diff.hasChanges, false);
+});
+
+test('岗位图鉴可以编辑，也可以创造自定义岗位；输入错误有可读提示', async () => {
+  const raw = await api('PATCH', '/api/roles/beaver', { tagline: '把堤坝一点点筑起来，也把边界守好。' });
+  assert.equal(raw.species, 'beaver');
+  assert.match(raw.tagline, /边界/);
+  const custom = await api('POST', '/api/roles', {
+    species: 'beaver',
+    title: '前端工程师',
+    tagline: '把林地的门面搭建起来。',
+    mission: '负责界面实现。',
+    deliverables: '界面代码与验证结果',
+    boundaries: '不修改后端',
+    prompt: '你是一位前端工程师。',
+  }, 201);
+  assert.equal(custom.isBuiltin, false);
+  assert.equal(custom.species, 'beaver');
+  await api('POST', '/api/projects', { name: '不存在的仓库', repoPath: path.join(tmp, 'nope') }, 400);
+  const bad = await api('POST', '/api/roles', {
+    species: 'dragon',
+    title: '龙',
+    tagline: '会喷火。',
+    mission: '守住山洞。',
+    deliverables: '金子',
+    boundaries: '不吃同事',
+    prompt: '你是龙。',
+  }, 400);
+  assert.match(bad.error, /林地动物/);
+
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const created = await api('POST', `/api/projects/${project.id}/tasks`, { title: '这是一条没有负责人但合法的任务' }, 201);
+  await api('POST', `/api/tasks/${created.id}/start`, {}, 409);
+  const detail = await api('GET', `/api/tasks/${created.id}`);
+  assert.equal(detail.task.assigneeAgentId, null);
+  assert.equal(detail.diff.exists, false);
+  assert.equal(detail.agent, null);
+});
+
+test('前置任务未验收时不能开工；前置完成后可以正常开工并验收', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
+  const woodpecker = bundle.agents.find((a: any) => a.name === '小镰');
+  assert.ok(beaver && woodpecker);
+
+  const prerequisite = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '先把基础准备好',
+    assigneeAgentId: beaver.id,
+  }, 201);
+  const dependent = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '基础准备好之后再做这件事',
+    assigneeAgentId: woodpecker.id,
+    dependsOn: [prerequisite.id],
+  }, 201);
+  assert.deepEqual(dependent.dependsOn, [prerequisite.id]);
+
+  const blocked = await api('POST', `/api/tasks/${dependent.id}/start`, {}, 409);
+  assert.match(blocked.error, new RegExp(prerequisite.code));
+  assert.match(blocked.error, /完成并验收/);
+
+  const selfDependency = await api('PATCH', `/api/tasks/${prerequisite.id}`, { dependsOn: [prerequisite.id] }, 400);
+  assert.match(selfDependency.error, /不能.*自己/);
+  const cycle = await api('PATCH', `/api/tasks/${prerequisite.id}`, { dependsOn: [dependent.id] }, 400);
+  assert.match(cycle.error, /循环/);
+  const missing = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '有一个不存在的依赖',
+    dependsOn: ['not-a-real-task'],
+  }, 400);
+  assert.match(missing.error, /前置任务不存在/);
+
+  await api('POST', `/api/tasks/${prerequisite.id}/start`, {}, 202);
+  await waitFor('前置任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${prerequisite.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('POST', `/api/tasks/${prerequisite.id}/approve`, {});
+
+  await api('POST', `/api/tasks/${dependent.id}/start`, {}, 202);
+  const finished = await waitFor('依赖任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${dependent.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal(finished.task.dependsOn[0], prerequisite.id);
+  await api('POST', `/api/tasks/${dependent.id}/approve`, {});
+});
+
+test('协调者工具必须使用运行期令牌', async () => {
+  const withoutToken = await fetch(`${base}/api/agent-tools/context`);
+  assert.equal(withoutToken.status, 401);
+  const fakeToken = await fetch(`${base}/api/agent-tools/context`, { headers: { authorization: 'Bearer fake-token' } });
+  assert.equal(fakeToken.status, 401);
+  const fakeTask = await fetch(`${base}/api/agent-tools/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer fake-token' },
+    body: JSON.stringify({ tasks: [{ title: '不应该被创建' }] }),
+  });
+  assert.equal(fakeTask.status, 401);
+  const fakeTestRun = await fetch(`${base}/api/agent-tools/tests/run`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer fake-token' },
+    body: '{}',
+  });
+  assert.equal(fakeTestRun.status, 401);
+});
+
+test('验收时可以选择自动启动已就绪的直接后继任务', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
+  const woodpecker = bundle.agents.find((a: any) => a.name === '小镰');
+  assert.ok(beaver && woodpecker);
+
+  const create = (title: string, assigneeAgentId: string, dependsOn: string[] = []) =>
+    api('POST', `/api/projects/${project.id}/tasks`, { title, assigneeAgentId, dependsOn }, 201);
+  const finish = async (taskId: string) => {
+    await api('POST', `/api/tasks/${taskId}/start`, {}, 202);
+    await waitFor('任务完成', async () => {
+      const detail = await api('GET', `/api/tasks/${taskId}`);
+      return detail.task.status === 'awaiting_review' ? detail : null;
+    });
+  };
+
+  // 默认（false）：验收只结束当前任务，后继仍留在待办。
+  const manualA = await create('手动接力：前置任务', beaver.id);
+  const manualB = await create('手动接力：后继任务', woodpecker.id, [manualA.id]);
+  await finish(manualA.id);
+  const approvedOff = await api('POST', `/api/tasks/${manualA.id}/approve`, { autoStartDependents: false });
+  assert.equal(approvedOff.task.status, 'done');
+  assert.deepEqual(approvedOff.started, []);
+  assert.equal((await api('GET', `/api/tasks/${manualB.id}`)).task.status, 'todo');
+  await finish(manualB.id);
+  await api('POST', `/api/tasks/${manualB.id}/approve`, {});
+
+  // autoStartDependents=true：只启动依赖已满足的直接后继，不碰无关任务。
+  const autoA = await create('自动接力：前置任务', beaver.id);
+  const autoB = await create('自动接力：后继任务', woodpecker.id, [autoA.id]);
+  const unrelated = await create('自动接力：无关任务', beaver.id);
+  await finish(autoA.id);
+  const approvedOn = await api('POST', `/api/tasks/${autoA.id}/approve`, { autoStartDependents: true });
+  assert.equal(approvedOn.task.status, 'done');
+  assert.equal(approvedOn.started.length, 1);
+  assert.equal(approvedOn.started[0].code, autoB.code);
+  assert.equal(approvedOn.started[0].agentName, '小镰');
+  assert.deepEqual(approvedOn.autoStartErrors, []);
+  const autoBDetail = await api('GET', `/api/tasks/${autoB.id}`);
+  assert.equal(autoBDetail.runs.length, 1, 'dependent task should have started a run');
+  await waitFor('自动接力的后继任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${autoB.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal((await api('GET', `/api/tasks/${unrelated.id}`)).task.status, 'todo');
+  await api('POST', `/api/tasks/${autoB.id}/approve`, {});
+});
+
+test('岗位有默认工具白名单与沙箱策略，修改会持久化', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const goose = boot.roles.find((role: any) => role.id === 'goose');
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  assert.ok(goose && beaver);
+  assert.deepEqual(goose.allowedTools, ['read', 'shell']);
+  assert.equal(goose.sandboxMode, 'read-only');
+  assert.ok(beaver.allowedTools.includes('write'));
+  assert.ok(beaver.allowedTools.includes('test'));
+  assert.equal(beaver.sandboxMode, 'workspace-write');
+  assert.ok(boot.roles.filter((role: any) => role.isBuiltin).every((role: any) => role.sandboxMode !== 'danger-full-access'));
+
+  const created = await api('POST', '/api/roles', {
+    species: 'crow',
+    title: '权限试验岗',
+    tagline: '看看边界是否生效。',
+    mission: '验证角色工具白名单。',
+    deliverables: '一份说明',
+    boundaries: '不越出工作区',
+    prompt: '按角色说明工作。',
+  }, 201);
+  assert.deepEqual(created.allowedTools, ['read', 'web']);
+  assert.equal(created.sandboxMode, 'read-only');
+
+  const updated = await api('PATCH', `/api/roles/${created.id}`, {
+    allowedTools: ['read', 'write', 'test', 'test'],
+    sandboxMode: 'workspace-write',
+  });
+  assert.deepEqual(updated.allowedTools, ['read', 'write', 'test']);
+  assert.equal(updated.sandboxMode, 'workspace-write');
+  const refreshed = await api('GET', '/api/bootstrap');
+  const persisted = refreshed.roles.find((role: any) => role.id === created.id);
+  assert.deepEqual(persisted.allowedTools, ['read', 'write', 'test']);
+  assert.equal(persisted.sandboxMode, 'workspace-write');
+
+  const invalid = await api('PATCH', `/api/roles/${created.id}`, { sandboxMode: 'yolo' }, 400);
+  assert.ok(invalid.error);
+});
+
+test('任务可以编辑标题、说明、急缓、负责人和前置依赖', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
+  const woodpecker = bundle.agents.find((a: any) => a.name === '小镰');
+  assert.ok(beaver && woodpecker);
+
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '编辑前的标题',
+    brief: '旧的说明',
+    acceptance: '旧的验收标准',
+    priority: 'low',
+    assigneeAgentId: beaver.id,
+  }, 201);
+  const prerequisite = await api('POST', `/api/projects/${project.id}/tasks`, { title: '编辑测试的前置任务' }, 201);
+  const updated = await api('PATCH', `/api/tasks/${task.id}`, {
+    title: '编辑后的标题',
+    brief: '新的说明',
+    acceptance: '新的验收标准',
+    priority: 'high',
+    assigneeAgentId: woodpecker.id,
+    dependsOn: [prerequisite.id],
+  });
+  assert.equal(updated.title, '编辑后的标题');
+  assert.equal(updated.brief, '新的说明');
+  assert.equal(updated.acceptance, '新的验收标准');
+  assert.equal(updated.priority, 'high');
+  assert.equal(updated.assigneeAgentId, woodpecker.id);
+  assert.deepEqual(updated.dependsOn, [prerequisite.id]);
+  assert.equal((await api('GET', `/api/tasks/${task.id}`)).task.title, '编辑后的标题');
+});
+
+test('归档任务不会出现在活动任务里，不能开工或验收，恢复后可以继续', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
+  assert.ok(beaver);
+
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '先收进归档再恢复的任务',
+    assigneeAgentId: beaver.id,
+  }, 201);
+  const archived = await api('POST', `/api/tasks/${task.id}/archive`, {});
+  assert.ok(archived.archivedAt);
+  let afterArchive = await api('GET', `/api/projects/${project.id}`);
+  assert.equal(afterArchive.tasks.some((item: any) => item.id === task.id), false);
+  assert.equal(afterArchive.archivedTasks.some((item: any) => item.id === task.id), true);
+  const blockedStart = await api('POST', `/api/tasks/${task.id}/start`, {}, 409);
+  assert.match(blockedStart.error, /归档/);
+  const blockedEdit = await api('PATCH', `/api/tasks/${task.id}`, { title: '归档里不应被修改' }, 409);
+  assert.match(blockedEdit.error, /归档/);
+  const archivedAgain = await api('POST', `/api/tasks/${task.id}/archive`, {}, 409);
+  assert.match(archivedAgain.error, /已经在归档/);
+
+  const restored = await api('POST', `/api/tasks/${task.id}/unarchive`, {});
+  assert.equal(restored.archivedAt, null);
+  afterArchive = await api('GET', `/api/projects/${project.id}`);
+  assert.equal(afterArchive.tasks.some((item: any) => item.id === task.id), true);
+  assert.equal(afterArchive.archivedTasks.some((item: any) => item.id === task.id), false);
+
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  await waitFor('归档恢复任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('POST', `/api/tasks/${task.id}/archive`, {});
+  const blockedApprove = await api('POST', `/api/tasks/${task.id}/approve`, {}, 409);
+  assert.match(blockedApprove.error, /归档/);
+  const blockedFeedback = await api('POST', `/api/tasks/${task.id}/feedback`, { message: '归档里不能退回修改' }, 409);
+  assert.match(blockedFeedback.error, /归档/);
+  await api('POST', `/api/tasks/${task.id}/unarchive`, {});
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+
+  const prerequisite = await api('POST', `/api/projects/${project.id}/tasks`, { title: '归档前要保护的前置任务' }, 201);
+  const dependent = await api('POST', `/api/projects/${project.id}/tasks`, { title: '还依赖着它的任务', dependsOn: [prerequisite.id] }, 201);
+  const blockedByDependent = await api('POST', `/api/tasks/${prerequisite.id}/archive`, {}, 409);
+  assert.match(blockedByDependent.error, new RegExp(dependent.code));
+});
+
+test('用量统计按同事和模型汇总真实运行，数字和运行列表一致', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const before = await api('GET', `/api/projects/${project.id}/usage`);
+  assert.ok(before.totals.runs > 0);
+  assert.equal(
+    before.totals.runs,
+    before.totals.succeeded + before.totals.failed + before.totals.cancelled + before.totals.running,
+  );
+  assert.ok(before.totals.durationMs > 0);
+  assert.ok(before.totals.numTurns >= 0);
+  assert.equal(before.totals.costAvailableRuns, 0);
+  assert.equal(before.totals.costUsd, 0);
+  assert.ok(before.byAgent.some((agent: any) => agent.name === '阿堤' && agent.runs > 0));
+  assert.ok(before.byModel.length >= 1);
+  assert.equal(
+    before.byModel.reduce((sum: number, model: any) => sum + model.runs, 0),
+    before.totals.runs,
+  );
+  assert.ok(before.recentRuns.length <= 15);
+  assert.ok(before.recentRuns.every((run: any) => typeof run.taskCode === 'string' && typeof run.agentName === 'string'));
+
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, { title: '用量统计测试运行', assigneeAgentId: beaver.id }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  await waitFor('用量测试任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+  const after = await api('GET', `/api/projects/${project.id}/usage`);
+  assert.equal(after.totals.runs, before.totals.runs + 1);
+  assert.equal(after.totals.succeeded, before.totals.succeeded + 1);
+  assert.equal(after.byAgent.find((agent: any) => agent.name === '阿堤').runs, before.byAgent.find((agent: any) => agent.name === '阿堤').runs + 1);
+  assert.equal(after.recentRuns[0].taskCode, task.code);
+  assert.equal(after.recentRuns[0].status, 'succeeded');
+});

@@ -1,0 +1,61 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { api } from './api';
+import type {
+  AgentDetail,
+  Bootstrap,
+  ProjectBundle,
+  RuntimeInfo,
+  TaskDetail,
+  UsageReport,
+} from '../shared/types';
+
+export function useBootstrap() {
+  return useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => api<Bootstrap>('GET', '/api/bootstrap'),
+    staleTime: 5_000,
+  });
+}
+
+export function useProjectBundle(projectId: string | null) {
+  return useQuery({
+    queryKey: ['project', projectId],
+    queryFn: () => api<ProjectBundle>('GET', `/api/projects/${projectId}`),
+    enabled: Boolean(projectId),
+  });
+}
+
+export function useTaskDetail(taskId: string | undefined) {
+  return useQuery({
+    queryKey: ['task', taskId],
+    queryFn: () => api<TaskDetail>('GET', `/api/tasks/${taskId}`),
+    enabled: Boolean(taskId),
+  });
+}
+
+export function useAgentDetail(agentId: string | undefined) {
+  return useQuery({
+    queryKey: ['agent', agentId],
+    queryFn: () => api<AgentDetail>('GET', `/api/agents/${agentId}`),
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useUsageReport(projectId: string | null) {
+  return useQuery({
+    queryKey: ['usage', projectId],
+    queryFn: () => api<UsageReport>('GET', `/api/projects/${projectId}/usage`),
+    enabled: Boolean(projectId),
+  });
+}
+
+export async function refreshRuntimes(): Promise<RuntimeInfo[]> {
+  return api<RuntimeInfo[]>('GET', '/api/runtimes?refresh=1');
+}
+
+export function useDocumentTitle(title: string | undefined) {
+  useEffect(() => {
+    document.title = title ? `${title} · 林地同事` : '林地同事 · Woodland Crew';
+  }, [title]);
+}

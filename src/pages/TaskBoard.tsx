@@ -1,0 +1,199 @@
+import { Link } from 'react-router-dom';
+import { ArrowRight, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Sprout } from 'lucide-react';
+import type { TaskSummary } from '../../shared/types';
+import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
+import { useUi } from '../ui-context';
+import { roleForAgent } from '../lib/agents';
+import { TaskCard } from '../components/TaskCard';
+import { FieldStamp } from '../components/FieldStamp';
+
+const PRIORITY_WEIGHT: Record<string, number> = { high: 0, normal: 1, low: 2 };
+
+interface ColumnDef {
+  id: string;
+  number: string;
+  title: string;
+  caption: string;
+  empty: string;
+  icon: typeof Sprout;
+  accepts: (task: TaskSummary) => boolean;
+  order?: (a: TaskSummary, b: TaskSummary) => number;
+}
+
+const COLUMNS: ColumnDef[] = [
+  {
+    id: 'todo',
+    number: '01',
+    title: '待办',
+    caption: '还没动身的事，先在这里排队。',
+    empty: '空的。挂一件想做的事上来吧。',
+    icon: Feather,
+    accepts: (t) => t.status === 'todo' || t.status === 'blocked',
+  },
+  {
+    id: 'in_progress',
+    number: '02',
+    title: '进行中',
+    caption: '有同事正在自己的树洞里忙活。',
+    empty: '此刻没有谁在忙。把待办里的事交给一位同事吧。',
+    icon: Sprout,
+    accepts: (t) => t.status === 'in_progress',
+  },
+  {
+    id: 'awaiting_review',
+    number: '03',
+    title: '待验收',
+    caption: '交付物已经交回，轮到你过目。',
+    empty: '没有等待验收的交付。',
+    icon: ScrollText,
+    accepts: (t) => t.status === 'awaiting_review',
+  },
+  {
+    id: 'done',
+    number: '04',
+    title: '已完成',
+    caption: '被认真验收过的果子，落袋为安。',
+    empty: '第一项完成的任务，会在这里留下一枚印章。',
+    icon: Leaf,
+    accepts: (t) => t.status === 'done',
+    order: (a, b) => new Date(b.completedAt || b.updatedAt).getTime() - new Date(a.completedAt || a.updatedAt).getTime(),
+  },
+];
+
+function BoardSkeleton() {
+  return (
+    <div className="page tasks-page" aria-busy="true">
+      <div className="skeleton skeleton-title w-55" />
+      <div className="skeleton skeleton-line w-40" />
+      <div className="board-skeleton">
+        {[0, 1, 2, 3].map((i) => (
+          <div className="skeleton skeleton-column" key={i} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function TaskBoard() {
+  useDocumentTitle('任务板');
+  const bootstrap = useBootstrap();
+  const { currentProjectId, openDialog } = useUi();
+  const bundle = useProjectBundle(currentProjectId);
+
+  if (!currentProjectId && !bootstrap.isLoading) {
+    return (
+      <div className="page simple-empty">
+        <FieldStamp size={190} />
+        <h1>还没有可以挂任务的地方。</h1>
+        <p>先连接一个 Git 仓库，再回来安排工作。</p>
+        <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'add-project' })}>
+          连接一个 Git 仓库
+        </button>
+      </div>
+    );
+  }
+  if (bootstrap.isLoading || bundle.isLoading) return <BoardSkeleton />;
+  if (bundle.isError || !bundle.data || !bootstrap.data) {
+    return (
+      <div className="page error-page">
+        <h1>任务板暂时没有回应。</h1>
+        <p>确认本地服务正在运行，然后刷新页面。</p>
+      </div>
+    );
+  }
+
+  const { project, agents, tasks, archivedTasks } = bundle.data;
+  const roles = bootstrap.data.roles;
+  const assigneeOf = (task: TaskSummary) => agents.find((a) => a.id === task.assigneeAgentId);
+
+  return (
+    <div className="page tasks-page">
+      <header className="board-header reveal">
+        <div>
+          <div className="eyebrow">TASK BOARD · {project.isDemo ? '示例栖息地' : '我的栖息地'}</div>
+          <h1 className="page-title">
+            把要做的事，<br />
+            <em>挂在看得见的地方。</em>
+          </h1>
+          <p className="page-lede">
+            「{project.name}」的任务都在这里。点开任意一项，可以查看它的独立工作区、交付物、工作记录，还有验收按钮。
+          </p>
+        </div>
+        <div className="board-header-actions">
+          <div className="board-total">
+            <span>在途</span>
+            <strong>{String(tasks.filter((t) => t.status !== 'done').length).padStart(2, '0')}</strong>
+            <small>件任务</small>
+          </div>
+          <button type="button" className="btn btn-primary btn-large" onClick={() => openDialog({ type: 'new-task' })}>
+            <ClipboardPlus size={19} strokeWidth={1.8} /> 安排新任务
+          </button>
+        </div>
+      </header>
+
+      <div className="board-columns reveal reveal-delay-1">
+        {COLUMNS.map((column) => {
+          const Icon = column.icon;
+          const items = tasks
+            .filter(column.accepts)
+            .sort(
+              column.order ||
+                ((a, b) =>
+                  (PRIORITY_WEIGHT[a.priority] ?? 1) - (PRIORITY_WEIGHT[b.priority] ?? 1) ||
+                  new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
+            );
+          return (
+            <section key={column.id} className={`board-column board-column-${column.id}`} aria-labelledby={`column-${column.id}`}>
+              <header className="board-column-head">
+                <div className="board-column-top">
+                  <span className="board-column-number">{column.number}</span>
+                  <span className="board-column-icon">
+                    <Icon size={17} strokeWidth={1.7} />
+                  </span>
+                  <h2 id={`column-${column.id}`}>{column.title}</h2>
+                  <span className="board-column-count">{items.length}</span>
+                </div>
+                <p>{column.caption}</p>
+              </header>
+              <div className="board-column-body">
+                {items.length === 0 ? (
+                  <div className="board-empty">
+                    <span className="board-empty-mark">
+                      <Inbox size={22} strokeWidth={1.4} />
+                    </span>
+                    <p>{column.empty}</p>
+                    {column.id === 'todo' ? (
+                      <button type="button" className="text-button" onClick={() => openDialog({ type: 'new-task' })}>
+                        放下第一件想做的事 <ArrowRight size={14} />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  items.map((task) => {
+                    const agent = assigneeOf(task);
+                    return (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        assignee={agent}
+                        role={roleForAgent(agent, roles) ?? undefined}
+                        allTasks={[...tasks, ...archivedTasks]}
+                      />
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <div className="board-footnote">
+        <Leaf size={15} strokeWidth={1.6} />
+        <span>每项任务开工时都会得到自己的 Git 工作树。验收通过后，改动才会合入 {project.baseBranch} 分支。</span>
+        <Link to="/roles" className="text-link">
+          看看谁适合做什么 <ArrowRight size={14} />
+        </Link>
+      </div>
+    </div>
+  );
+}

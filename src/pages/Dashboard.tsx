@@ -1,0 +1,311 @@
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  BadgeCheck,
+  CircleSlash2,
+  ClipboardPlus,
+  CloudOff,
+  Feather,
+  Leaf,
+  MessageSquareText,
+  PackageCheck,
+  Play,
+  Sprout,
+  UserPlus,
+} from 'lucide-react';
+import type { Activity, Agent, Role, TaskSummary } from '../../shared/types';
+import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
+import { useUi } from '../ui-context';
+import { agentNow, roleForAgent } from '../lib/agents';
+import { formatDate, greeting, taskStatusOrder, timeAgo } from '../lib/format';
+import { AgentCard, RecruitCard } from '../components/AgentCard';
+import { TaskRow } from '../components/TaskCard';
+import { FieldStamp, SproutMark } from '../components/FieldStamp';
+import { AnimalGlyph } from '../components/AnimalPortrait';
+import { ContourBackdrop } from '../components/FieldStamp';
+
+function PageSkeleton() {
+  return (
+    <div className="page dashboard-page" aria-busy="true">
+      <div className="hero">
+        <div className="hero-copy">
+          <div className="skeleton skeleton-line w-30" />
+          <div className="skeleton skeleton-title w-75" />
+          <div className="skeleton skeleton-title w-55" />
+          <div className="skeleton skeleton-line w-65" />
+        </div>
+        <div className="skeleton skeleton-panel" />
+      </div>
+      <div className="skeleton skeleton-ribbon" />
+      <p className="loading-caption">林地正在醒来…</p>
+    </div>
+  );
+}
+
+function EmptyHabitat() {
+  const { openDialog } = useUi();
+  return (
+    <div className="page empty-habitat">
+      <div className="empty-habitat-art">
+        <FieldStamp size={310} />
+      </div>
+      <div className="empty-habitat-copy">
+        <div className="eyebrow">A QUIET CLEARING</div>
+        <h1>先找一块地，<br />把同事们的椅子摆好。</h1>
+        <p>连接一个本机已有的 Git 仓库，或者回到示例林地看看。每位同事都会在独立的工作树里工作，不会踩到彼此的花圃。</p>
+        <div className="button-row">
+          <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'add-project' })}>
+            <Sprout size={17} /> 连接一个 Git 仓库
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const ACTIVITY_ICONS: Record<string, typeof Leaf> = {
+  join: UserPlus,
+  task: ClipboardPlus,
+  start: Play,
+  finish: PackageCheck,
+  fail: CloudOff,
+  approve: BadgeCheck,
+  feedback: MessageSquareText,
+  stop: CircleSlash2,
+  note: Leaf,
+};
+
+function ActivityFeed({ items, agents, roles }: { items: Activity[]; agents: Agent[]; roles: Role[] }) {
+  if (items.length === 0) {
+    return (
+      <div className="quiet-empty">
+        <Feather size={22} strokeWidth={1.5} />
+        <p>林子里还很安静。迎接一位同事，或者安排第一项任务吧。</p>
+      </div>
+    );
+  }
+  return (
+    <ol className="activity-list">
+      {items.slice(0, 10).map((item) => {
+        const Icon = ACTIVITY_ICONS[item.kind] || Leaf;
+        const agent = item.agentId ? agents.find((a) => a.id === item.agentId) : undefined;
+        const role = roleForAgent(agent, roles);
+        return (
+          <li key={item.id} className={`activity-item activity-${item.kind}`}>
+            <span className="activity-mark">
+              {agent && role ? <AnimalGlyph species={role.species} size={27} /> : <Icon size={17} strokeWidth={1.65} />}
+            </span>
+            <div className="activity-copy">
+              {item.taskId ? (
+                <Link to={`/tasks/${item.taskId}`} className="activity-text activity-link">
+                  {item.text}
+                </Link>
+              ) : item.agentId ? (
+                <Link to={`/colleagues/${item.agentId}`} className="activity-text activity-link">
+                  {item.text}
+                </Link>
+              ) : (
+                <span className="activity-text">{item.text}</span>
+              )}
+              <time dateTime={item.createdAt}>{timeAgo(item.createdAt)}</time>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function Dashboard() {
+  useDocumentTitle('栖息地');
+  const bootstrap = useBootstrap();
+  const { currentProjectId, openDialog } = useUi();
+  const bundle = useProjectBundle(currentProjectId);
+
+  if (!currentProjectId && !bootstrap.isLoading) return <EmptyHabitat />;
+  if (bootstrap.isLoading || bundle.isLoading) return <PageSkeleton />;
+  if (bootstrap.isError || bundle.isError || !bundle.data || !bootstrap.data) {
+    return (
+      <div className="page error-page">
+        <h1>这片林地暂时联系不上。</h1>
+        <p>确认本地服务正在运行，然后刷新页面。</p>
+      </div>
+    );
+  }
+
+  const { project, agents, tasks, activity } = bundle.data;
+  const roles = bootstrap.data.roles;
+  const today = new Date();
+  const inProgress = tasks.filter((t) => t.status === 'in_progress');
+  const awaiting = tasks.filter((t) => t.status === 'awaiting_review');
+  const done = tasks.filter((t) => t.status === 'done');
+  const blocked = tasks.filter((t) => t.status === 'blocked');
+  const openTasks = tasks
+    .filter((t) => t.status !== 'done')
+    .sort((a, b) => taskStatusOrder(a.status) - taskStatusOrder(b.status) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+  const doingParts: string[] = [];
+  if (inProgress.length) doingParts.push(`${inProgress.length} 件事正在发生`);
+  if (awaiting.length) doingParts.push(`${awaiting.length} 份交付正等你过目`);
+  if (doingParts.length === 0) {
+    doingParts.push(openTasks.length ? `${openTasks.length} 件事等着开工` : '任务板上还空着');
+  }
+  const subtitle =
+    agents.length === 0
+      ? '这片林地刚刚醒来。去图鉴里迎接第一位同事，再把第一项任务挂上任务板。'
+      : `${agents.length} 位同事在林地，${doingParts.join('，')}。`;
+
+  return (
+    <div className="page dashboard-page">
+      <header className="hero reveal">
+        <ContourBackdrop />
+        <div className="hero-copy">
+          <div className="eyebrow hero-eyebrow">
+            <span>{formatDate(today.toISOString())}</span>
+            <i />
+            <span>{project.isDemo ? '示例栖息地' : '我的栖息地'}</span>
+          </div>
+          <h1 className="hero-title">
+            <span className="hero-greeting">{greeting(today)}</span>
+            <span className="hero-tagline">让好想法，慢慢长成。</span>
+          </h1>
+          <p className="hero-sub">
+            <strong>{project.name}</strong>的林地，{subtitle}
+          </p>
+          <div className="button-row hero-actions">
+            <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'new-task' })}>
+              <ClipboardPlus size={17} strokeWidth={1.8} /> 安排一项新任务
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'hire' })}>
+              <UserPlus size={17} strokeWidth={1.8} /> 招募一位同事
+            </button>
+          </div>
+        </div>
+        <aside className="hero-note" aria-label="栖息地档案">
+          <span className="hero-note-tape tape-one" aria-hidden="true" />
+          <span className="hero-note-tape tape-two" aria-hidden="true" />
+          <div className="hero-note-stamp">
+            <FieldStamp size={246} />
+          </div>
+          <div className="hero-note-info">
+            <span className="eyebrow">FIELD STATION · 档案</span>
+            <strong>{project.name}</strong>
+            <code title={project.repoPath}>{project.repoPath}</code>
+            <span className="hero-note-branch">基础分支 · {project.baseBranch}</span>
+          </div>
+        </aside>
+      </header>
+
+      <section className="stats-ribbon reveal reveal-delay-1" aria-label="林地概况">
+        <div className="stat-cell">
+          <span className="stat-label"><SproutMark size={16} /> 在岗同事</span>
+          <span className="stat-value">{String(agents.length).padStart(2, '0')}</span>
+          <span className="stat-note">各有各的天性</span>
+        </div>
+        <div className="stat-cell stat-moss">
+          <span className="stat-label"><span className="stat-dot" /> 进行中</span>
+          <span className="stat-value">{String(inProgress.length).padStart(2, '0')}</span>
+          <span className="stat-note">{inProgress.length ? '林地里正热闹' : '此时很安静'}</span>
+        </div>
+        <div className="stat-cell stat-amber">
+          <span className="stat-label"><span className="stat-dot" /> 待你过目</span>
+          <span className="stat-value">{String(awaiting.length).padStart(2, '0')}</span>
+          <span className="stat-note">{awaiting.length ? '交付物在等验收' : '没有积压的交付'}</span>
+        </div>
+        <div className="stat-cell stat-ink">
+          <span className="stat-label"><BadgeCheck size={16} strokeWidth={1.7} /> 已验收</span>
+          <span className="stat-value">{String(done.length).padStart(2, '0')}</span>
+          <span className="stat-note">{done.length ? '落进了主分支' : '第一枚果子还没熟'}</span>
+        </div>
+      </section>
+
+      <section className="section roster-section reveal reveal-delay-2">
+        <div className="section-head">
+          <div>
+            <div className="eyebrow">THE WOODLAND CREW</div>
+            <h2 className="section-title">林地同事</h2>
+            <p className="section-sub">每位同事都有自己的天性、岗位和正在忙的事。</p>
+          </div>
+          <Link to="/roles" className="text-link">
+            去岗位图鉴看看 <ArrowRight size={16} />
+          </Link>
+        </div>
+        {agents.length === 0 ? (
+          <div className="roster-empty">
+            <RecruitCard onClick={() => openDialog({ type: 'hire' })} />
+            <div className="roster-empty-note">
+              <FieldStamp size={122} />
+              <p>建议先迎接一只<strong>河狸</strong>。它适合把一件具体的事情，变成可以验收的改动。</p>
+            </div>
+          </div>
+        ) : (
+          <div className="roster-grid">
+            {agents.map((agent) => {
+              const role = roleForAgent(agent, roles);
+              if (!role) return null;
+              return <AgentCard key={agent.id} agent={agent} role={role} tasks={tasks} />;
+            })}
+            <RecruitCard onClick={() => openDialog({ type: 'hire' })} />
+          </div>
+        )}
+      </section>
+
+      <div className="dashboard-lower reveal reveal-delay-3">
+        <section className="glance-panel">
+          <div className="section-head section-head-tight">
+            <div>
+              <div className="eyebrow">ON THE BOARD</div>
+              <h2 className="section-title section-title-small">此刻的任务</h2>
+            </div>
+            <Link to="/tasks" className="text-link">
+              整个任务板 <ArrowRight size={15} />
+            </Link>
+          </div>
+          {openTasks.length === 0 ? (
+            <div className="quiet-empty quiet-empty-large">
+              <Leaf size={25} strokeWidth={1.4} />
+              <p>{tasks.length === 0 ? '任务板上还没有便签。' : '手头的任务都验收完了，林地可以歇一会儿。'}</p>
+              <button type="button" className="text-button" onClick={() => openDialog({ type: 'new-task' })}>
+                安排下一件事 <ArrowRight size={14} />
+              </button>
+            </div>
+          ) : (
+            <div className="task-rows">
+              {openTasks.slice(0, 5).map((task) => {
+                const agent = agents.find((a) => a.id === task.assigneeAgentId);
+                return (
+                  <TaskRow key={task.id} task={task} assignee={agent} role={roleForAgent(agent, roles) ?? undefined} />
+                );
+              })}
+              {openTasks.length > 5 ? (
+                <Link to="/tasks" className="more-link">
+                  还有 {openTasks.length - 5} 项在任务板上 <ArrowRight size={14} />
+                </Link>
+              ) : null}
+            </div>
+          )}
+          {blocked.length > 0 ? (
+            <Link to="/tasks" className="dashboard-warning">
+              <CloudOff size={15} /> {blocked.length} 项任务卡住了，去看看它们需要什么。
+            </Link>
+          ) : null}
+        </section>
+
+        <section className="activity-panel">
+          <div className="section-head section-head-tight">
+            <div>
+              <div className="eyebrow">FIELD JOURNAL</div>
+              <h2 className="section-title section-title-small">林地日志</h2>
+            </div>
+            <span className="section-side-note">最近的动静</span>
+          </div>
+          <ActivityFeed items={activity} agents={agents} roles={roles} />
+        </section>
+      </div>
+      <footer className="dashboard-foot">
+        <span>WOODLAND CREW · FIELD NOTES FROM A LOCAL GROVE</span>
+        <span>把 Agent 当同事，而不是终端。</span>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,439 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { defaultRolePolicy } from '../shared/policy';
+import type { SandboxMode, ToolGroup } from '../shared/policy';
+import type {
+  Activity,
+  Agent,
+  Priority,
+  Project,
+  ProjectSummary,
+  Role,
+  Run,
+  RunEvent,
+  RuntimeId,
+  Task,
+  TaskDiffFile,
+  TaskSummary,
+} from '../shared/types';
+
+export type DB = DatabaseSync;
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function openDatabase(dir: string): DB {
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, 'oah.sqlite'));
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      repo_path TEXT NOT NULL,
+      base_branch TEXT NOT NULL,
+      is_demo INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS roles (
+      id TEXT PRIMARY KEY,
+      species TEXT NOT NULL,
+      title TEXT NOT NULL,
+      tagline TEXT NOT NULL DEFAULT '',
+      mission TEXT NOT NULL,
+      deliverables TEXT NOT NULL,
+      boundaries TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      allowed_tools TEXT NOT NULL DEFAULT '["read"]',
+      sandbox_mode TEXT NOT NULL DEFAULT 'read-only',
+      policy_version INTEGER NOT NULL DEFAULT 2,
+      is_builtin INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS agents (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      role_id TEXT NOT NULL REFERENCES roles(id),
+      name TEXT NOT NULL,
+      runtime TEXT NOT NULL,
+      model TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      title TEXT NOT NULL,
+      brief TEXT NOT NULL,
+      acceptance TEXT NOT NULL DEFAULT '',
+      assignee_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      priority TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'todo',
+      depends_on TEXT NOT NULL DEFAULT '[]',
+      branch TEXT,
+      worktree_path TEXT,
+      base_branch TEXT,
+      base_sha TEXT,
+      merge_commit TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      archived_at TEXT,
+      UNIQUE(project_id, code)
+    );
+
+    CREATE TABLE IF NOT EXISTS runs (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      agent_id TEXT NOT NULL REFERENCES agents(id),
+      runtime TEXT NOT NULL DEFAULT '',
+      seq INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      trigger TEXT NOT NULL DEFAULT 'dispatch',
+      prompt TEXT NOT NULL,
+      feedback TEXT NOT NULL DEFAULT '',
+      session_id TEXT,
+      summary TEXT NOT NULL DEFAULT '',
+      error TEXT NOT NULL DEFAULT '',
+      exit_code INTEGER,
+      cost_usd REAL,
+      duration_ms INTEGER,
+      num_turns INTEGER,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      ended_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL DEFAULT '',
+      metadata TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      text TEXT NOT NULL,
+      agent_id TEXT,
+      task_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_agent_id);
+    CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);
+    CREATE INDEX IF NOT EXISTS idx_runs_agent ON runs(agent_id);
+    CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id);
+    CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
+    CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id);
+  `);
+  const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
+  if (!runColumns.some((column) => column.name === 'runtime')) {
+    db.exec("ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''");
+  }
+  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all() as any[];
+  if (!taskColumns.some((column) => column.name === 'depends_on')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!taskColumns.some((column) => column.name === 'archived_at')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN archived_at TEXT');
+  }
+  const roleColumns = db.prepare('PRAGMA table_info(roles)').all() as any[];
+  const needsRolePolicy = !roleColumns.some((column) => column.name === 'allowed_tools');
+  if (needsRolePolicy) {
+    db.exec("ALTER TABLE roles ADD COLUMN allowed_tools TEXT NOT NULL DEFAULT '[\"read\"]'");
+  }
+  if (!roleColumns.some((column) => column.name === 'sandbox_mode')) {
+    db.exec("ALTER TABLE roles ADD COLUMN sandbox_mode TEXT NOT NULL DEFAULT 'read-only'");
+  }
+  const rolesWithoutVersion = !roleColumns.some((column) => column.name === 'policy_version');
+  if (rolesWithoutVersion) {
+    db.exec('ALTER TABLE roles ADD COLUMN policy_version INTEGER NOT NULL DEFAULT 1');
+  }
+  if (needsRolePolicy || rolesWithoutVersion) {
+    const updatePolicy = db.prepare('UPDATE roles SET allowed_tools = ?, sandbox_mode = ?, policy_version = 2 WHERE id = ?');
+    const markCurrent = db.prepare('UPDATE roles SET policy_version = 2 WHERE id = ?');
+    for (const role of db.prepare('SELECT * FROM roles WHERE policy_version < 2').all() as any[]) {
+      if (needsRolePolicy || role.is_builtin) {
+        const policy = defaultRolePolicy(role.species);
+        updatePolicy.run(JSON.stringify(policy.allowedTools), policy.sandboxMode, role.id);
+      } else {
+        markCurrent.run(role.id);
+      }
+    }
+  }
+  return db;
+}
+
+/* ------------------------------- mappers ------------------------------- */
+
+export function mapProject(r: any): Project {
+  return {
+    id: r.id,
+    name: r.name,
+    repoPath: r.repo_path,
+    baseBranch: r.base_branch,
+    isDemo: Boolean(r.is_demo),
+    createdAt: r.created_at,
+  };
+}
+
+export function mapRole(r: any): Role {
+  const fallbackPolicy = defaultRolePolicy(r.species);
+  let allowedTools: ToolGroup[] = fallbackPolicy.allowedTools;
+  try {
+    const parsed = JSON.parse(r.allowed_tools || '[]');
+    if (Array.isArray(parsed)) allowedTools = parsed.filter((id: unknown): id is ToolGroup => typeof id === 'string' && ['read', 'write', 'shell', 'test', 'web', 'delegate'].includes(id));
+  } catch {
+    /* use the species default */
+  }
+  const sandboxMode: SandboxMode = ['read-only', 'workspace-write', 'danger-full-access'].includes(r.sandbox_mode)
+    ? r.sandbox_mode
+    : fallbackPolicy.sandboxMode;
+  return {
+    id: r.id,
+    species: r.species,
+    title: r.title,
+    tagline: r.tagline,
+    mission: r.mission,
+    deliverables: r.deliverables,
+    boundaries: r.boundaries,
+    prompt: r.prompt,
+    allowedTools,
+    sandboxMode,
+    isBuiltin: Boolean(r.is_builtin),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export function mapAgent(r: any): Agent {
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    roleId: r.role_id,
+    name: r.name,
+    runtime: r.runtime as RuntimeId,
+    model: r.model ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+export function mapTask(r: any): Task {
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    code: r.code,
+    title: r.title,
+    brief: r.brief,
+    acceptance: r.acceptance,
+    assigneeAgentId: r.assignee_agent_id ?? null,
+    priority: r.priority as Priority,
+    status: r.status,
+    dependsOn: (() => {
+      try {
+        const parsed = JSON.parse(r.depends_on || '[]');
+        return Array.isArray(parsed) ? parsed.filter((id: unknown): id is string => typeof id === 'string') : [];
+      } catch {
+        return [];
+      }
+    })(),
+    branch: r.branch ?? null,
+    worktreePath: r.worktree_path ?? null,
+    baseBranch: r.base_branch ?? null,
+    baseSha: r.base_sha ?? null,
+    mergeCommit: r.merge_commit ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    completedAt: r.completed_at ?? null,
+    archivedAt: r.archived_at ?? null,
+  };
+}
+
+export function mapRun(r: any): Run {
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    agentId: r.agent_id,
+    runtime: r.runtime ?? '',
+    seq: r.seq,
+    status: r.status,
+    trigger: r.trigger,
+    prompt: r.prompt,
+    feedback: r.feedback,
+    sessionId: r.session_id ?? null,
+    summary: r.summary ?? '',
+    error: r.error ?? '',
+    exitCode: r.exit_code ?? null,
+    costUsd: r.cost_usd ?? null,
+    durationMs: r.duration_ms ?? null,
+    numTurns: r.num_turns ?? null,
+    createdAt: r.created_at,
+    startedAt: r.started_at ?? null,
+    endedAt: r.ended_at ?? null,
+  };
+}
+
+export function mapEvent(r: any): RunEvent {
+  return {
+    id: r.id,
+    runId: r.run_id,
+    taskId: r.task_id,
+    projectId: r.project_id,
+    kind: r.kind,
+    title: r.title,
+    text: r.text,
+    metadata: r.metadata ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+export function mapActivity(r: any): Activity {
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    kind: r.kind,
+    text: r.text,
+    agentId: r.agent_id ?? null,
+    taskId: r.task_id ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+/* ------------------------------- queries ------------------------------- */
+
+export function listProjects(db: DB): ProjectSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT p.*,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.archived_at IS NULL) AS task_count,
+        (SELECT COUNT(*) FROM agents a WHERE a.project_id = p.id) AS agent_count,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status NOT IN ('done') AND t.archived_at IS NULL) AS open_count
+       FROM projects p ORDER BY p.created_at ASC`,
+    )
+    .all() as any[];
+  return rows.map((r) => ({
+    ...mapProject(r),
+    taskCount: Number(r.task_count),
+    agentCount: Number(r.agent_count),
+    openCount: Number(r.open_count),
+  }));
+}
+
+export function getProject(db: DB, id: string): Project | null {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+  return row ? mapProject(row) : null;
+}
+
+export function listRoles(db: DB): Role[] {
+  return (db.prepare('SELECT * FROM roles ORDER BY is_builtin DESC, created_at ASC').all() as any[]).map(mapRole);
+}
+
+export function getRole(db: DB, id: string): Role | null {
+  const row = db.prepare('SELECT * FROM roles WHERE id = ?').get(id);
+  return row ? mapRole(row) : null;
+}
+
+export function getAgent(db: DB, id: string): Agent | null {
+  const row = db.prepare('SELECT * FROM agents WHERE id = ?').get(id);
+  return row ? mapAgent(row) : null;
+}
+
+export function listAgents(db: DB, projectId: string): Agent[] {
+  return (db.prepare('SELECT * FROM agents WHERE project_id = ? ORDER BY created_at ASC').all(projectId) as any[]).map(mapAgent);
+}
+
+export function getTask(db: DB, id: string): Task | null {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  return row ? mapTask(row) : null;
+}
+
+export function getRun(db: DB, id: string): Run | null {
+  const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(id);
+  return row ? mapRun(row) : null;
+}
+
+export function listTaskSummaries(db: DB, projectId: string): TaskSummary[] {
+  const rows = (db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at DESC').all(projectId) as any[]).map(mapTask);
+  const runs = (db.prepare('SELECT * FROM runs WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?) ORDER BY seq DESC').all(projectId) as any[]).map(mapRun);
+  const byTask = new Map<string, Run[]>();
+  for (const run of runs) {
+    const arr = byTask.get(run.taskId) ?? [];
+    arr.push(run);
+    byTask.set(run.taskId, arr);
+  }
+  return rows.map((task) => {
+    const taskRuns = byTask.get(task.id) ?? [];
+    return { ...task, latestRun: taskRuns[0] ?? null, runCount: taskRuns.length };
+  });
+}
+
+export function listActivity(db: DB, projectId: string, limit = 20): Activity[] {
+  return (db.prepare('SELECT * FROM activity WHERE project_id = ? ORDER BY id DESC LIMIT ?').all(projectId, limit) as any[]).map(mapActivity);
+}
+
+export function addActivity(
+  db: DB,
+  projectId: string,
+  kind: string,
+  text: string,
+  opts: { agentId?: string | null; taskId?: string | null; at?: string } = {},
+): void {
+  db.prepare('INSERT INTO activity (project_id, kind, text, agent_id, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    projectId,
+    kind,
+    text,
+    opts.agentId ?? null,
+    opts.taskId ?? null,
+    opts.at ?? nowIso(),
+  );
+}
+
+export function addEvent(
+  db: DB,
+  run: Run,
+  projectId: string,
+  kind: string,
+  title: string,
+  text: string,
+  metadata?: unknown,
+): number {
+  const result = db
+    .prepare('INSERT INTO events (run_id, task_id, project_id, kind, title, text, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(run.id, run.taskId, projectId, kind, title, text, metadata ? JSON.stringify(metadata) : null, nowIso());
+  return Number(result.lastInsertRowid);
+}
+
+export function listRunEvents(db: DB, runId: string): RunEvent[] {
+  return (db.prepare('SELECT * FROM events WHERE run_id = ? ORDER BY id ASC').all(runId) as any[]).map(mapEvent);
+}
+
+export function nextTaskCode(db: DB, projectId: string): string {
+  const row = db
+    .prepare("SELECT COALESCE(MAX(CAST(SUBSTR(code, 3) AS INTEGER)), 0) + 1 AS n FROM tasks WHERE project_id = ?")
+    .get(projectId) as any;
+  return `T-${String(Number(row.n)).padStart(3, '0')}`;
+}
+
+export function taskDiffFileFromJson(raw: string | null): TaskDiffFile[] {
+  if (!raw) return [];
+  try {
+    return JSON.parse(raw) as TaskDiffFile[];
+  } catch {
+    return [];
+  }
+}

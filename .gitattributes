@@ -1,0 +1,19 @@
+# Normalize every text file to LF in the repository, regardless of the OS used
+# to check it out. Windows-only scripts stay CRLF for their native hosts.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary

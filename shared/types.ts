@@ -1,0 +1,245 @@
+import type { SpeciesId } from './species';
+import type { SandboxMode, ToolGroup } from './policy';
+
+export type RuntimeId = 'claude' | 'codex' | 'dsh' | 'demo';
+export type TaskStatus = 'todo' | 'in_progress' | 'awaiting_review' | 'done' | 'blocked';
+export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type Priority = 'low' | 'normal' | 'high';
+export type EventKind = 'assistant' | 'tool' | 'system' | 'error' | 'info';
+
+export interface Project {
+  id: string;
+  name: string;
+  repoPath: string;
+  baseBranch: string;
+  isDemo: boolean;
+  createdAt: string;
+}
+
+export interface ProjectSummary extends Project {
+  taskCount: number;
+  agentCount: number;
+  openCount: number;
+}
+
+export interface Role {
+  id: string;
+  species: SpeciesId;
+  title: string;
+  tagline: string;
+  mission: string;
+  deliverables: string;
+  boundaries: string;
+  prompt: string;
+  allowedTools: ToolGroup[];
+  sandboxMode: SandboxMode;
+  isBuiltin: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Agent {
+  id: string;
+  projectId: string;
+  roleId: string;
+  name: string;
+  runtime: RuntimeId;
+  model: string | null;
+  createdAt: string;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  code: string;
+  title: string;
+  brief: string;
+  acceptance: string;
+  assigneeAgentId: string | null;
+  priority: Priority;
+  status: TaskStatus;
+  dependsOn: string[];
+  branch: string | null;
+  worktreePath: string | null;
+  baseBranch: string | null;
+  baseSha: string | null;
+  mergeCommit: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  archivedAt: string | null;
+}
+
+export interface Run {
+  id: string;
+  taskId: string;
+  agentId: string;
+  runtime: string;
+  seq: number;
+  status: RunStatus;
+  trigger: 'dispatch' | 'feedback' | 'retry';
+  prompt: string;
+  feedback: string;
+  sessionId: string | null;
+  summary: string;
+  error: string;
+  exitCode: number | null;
+  costUsd: number | null;
+  durationMs: number | null;
+  numTurns: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface RunEvent {
+  id: number;
+  runId: string;
+  taskId: string;
+  projectId: string;
+  kind: EventKind;
+  title: string;
+  text: string;
+  metadata: string | null;
+  createdAt: string;
+}
+
+export interface Activity {
+  id: number;
+  projectId: string;
+  kind: string;
+  text: string;
+  agentId: string | null;
+  taskId: string | null;
+  createdAt: string;
+}
+
+export interface RuntimeInfo {
+  id: RuntimeId;
+  label: string;
+  description: string;
+  installed: boolean;
+  available: boolean;
+  statusLabel: string;
+  detail: string;
+  experimental?: boolean;
+  supportsModel: boolean;
+  supportsResume: boolean;
+  defaultModel?: string | null;
+  modelOptions?: Array<{ id: string; label: string }>;
+}
+
+export interface TaskSummary extends Task {
+  latestRun: Run | null;
+  runCount: number;
+}
+
+export interface TaskDiffFile {
+  path: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'changed';
+  additions: number;
+  deletions: number;
+  untracked?: boolean;
+}
+
+export interface TaskDiff {
+  exists: boolean;
+  hasChanges: boolean;
+  files: TaskDiffFile[];
+  diff: string;
+  additions: number;
+  deletions: number;
+  truncated: boolean;
+  error: string | null;
+  ahead: number;
+}
+
+export interface ProjectBundle {
+  project: Project;
+  agents: Agent[];
+  tasks: TaskSummary[];
+  archivedTasks: TaskSummary[];
+  activity: Activity[];
+}
+
+export interface UsageCounts {
+  runs: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+  running: number;
+  successRate: number;
+  durationMs: number;
+  numTurns: number;
+  costUsd: number;
+  costAvailableRuns: number;
+}
+
+export interface UsageByAgent extends UsageCounts {
+  agentId: string;
+  name: string;
+  roleTitle: string;
+  runtime: string;
+  modelLabel: string;
+  avgDurationMs: number;
+}
+
+export interface UsageByModel extends UsageCounts {
+  key: string;
+  runtime: string;
+  runtimeLabel: string;
+  model: string;
+  modelLabel: string;
+}
+
+export interface UsageRun {
+  id: string;
+  taskId: string;
+  taskCode: string;
+  taskTitle: string;
+  agentId: string;
+  agentName: string;
+  roleTitle: string;
+  runtime: string;
+  model: string;
+  modelLabel: string;
+  status: RunStatus;
+  trigger: Run['trigger'];
+  durationMs: number | null;
+  numTurns: number | null;
+  costUsd: number | null;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export interface UsageReport {
+  totals: UsageCounts;
+  byAgent: UsageByAgent[];
+  byModel: UsageByModel[];
+  recentRuns: UsageRun[];
+}
+
+export interface TaskDetail {
+  task: Task;
+  agent: Agent | null;
+  role: Role | null;
+  runs: Array<Run & { events: RunEvent[] }>;
+  diff: TaskDiff;
+  project: Project;
+}
+
+export interface AgentDetail {
+  agent: Agent;
+  role: Role;
+  project: Project;
+  tasks: TaskSummary[];
+  stats: { done: number; open: number; awaitingReview: number };
+  recentActivity: Activity[];
+}
+
+export interface Bootstrap {
+  projects: ProjectSummary[];
+  roles: Role[];
+  runtimes: RuntimeInfo[];
+  app: { version: string; dataDir: string; port: number };
+}

@@ -1,0 +1,11 @@
+{
+  "name": "forest-notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "一本给林地同事用的命令行便签",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.js"
+  }
+}

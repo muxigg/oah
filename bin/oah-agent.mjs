@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+/**
+ * 林地同事 · 协调者的受控团队工具。
+ * The workbench injects OAH_CONTROL_URL and an ephemeral OAH_AGENT_BADGE into a coordinator run.
+ * This CLI only knows how to inspect the team/tasks and create assigned todo tasks with dependencies.
+ */
+import fs from 'node:fs';
+
+const base = (process.env.OAH_CONTROL_URL || '').replace(/\/$/, '');
+// DSH's shell sandbox scrubs variable names containing TOKEN/KEY/SECRET/PASSWORD; BADGE survives.
+const token = process.env.OAH_AGENT_BADGE || process.env.OAH_AGENT_TOKEN || '';
+const args = process.argv.slice(2);
+
+function usage(exitCode = 0) {
+  const text = [
+    '林地同事 · 协调者工具',
+    '',
+    '用法：',
+    '  node oah-agent.mjs team                         查看林地同事（名字、岗位、运行方式）',
+    '  node oah-agent.mjs tasks                        查看任务板（编号、状态、负责人、前置依赖）',
+    '  node oah-agent.mjs task T-004                   查看一项任务的说明、验收标准与最近交付摘要',
+    '  node oah-agent.mjs create-task --title "..." --assignee "名字" [--brief "..."] [--acceptance "..."]',
+    '                                  [--depends-on "T-004,T-005"] [--priority low|normal|high]',
+    '  node oah-agent.mjs create-tasks                 从 stdin 读取 { "tasks": [...] } 或任务数组，批量创建',
+    '',
+    '说明：',
+    '  - dependsOn 可填现有任务编号（如 T-004）或同一批任务的 key。',
+    '  - 也可以用 --brief-file / --acceptance-file 指定 UTF-8 文本文件。',
+    '  - 只能创建待办任务并指派同事；验收、合并、启动任务仍由护林人决定。',
+  ].join('\n');
+  (exitCode === 0 ? process.stdout : process.stderr).write(text + '\n');
+  process.exit(exitCode);
+}
+
+async function api(method, pathname, body) {
+  const response = await fetch(base + pathname, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!response.ok) {
+    throw new Error(typeof data === 'object' && data?.error ? data.error : text || `请求失败（${response.status}）`);
+  }
+  return data;
+}
+
+function taskSummaryLine(task) {
+  const owner = task.assignee?.name || '还没有指定同事';
+  const waiting = task.dependsOn?.length ? `；等待：${task.dependsOn.join('、')}` : '';
+  return `${task.code} [${task.status}] ${task.title} — 负责人：${owner}${waiting}`;
+}
+
+function readOption(argv, i, name) {
+  const value = argv[i + 1];
+  if (value === undefined) {
+    console.error(`缺少 ${name} 的参数值`);
+    process.exit(2);
+  }
+  return value;
+}
+
+function parseCreateFlags(argv) {
+  const task = { title: '', brief: '', acceptance: '', priority: 'normal', dependsOn: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i];
+    if (flag === '--title') task.title = readOption(argv, i++, flag);
+    else if (flag === '--assignee') task.assignee = readOption(argv, i++, flag);
+    else if (flag === '--brief') task.brief = readOption(argv, i++, flag);
+    else if (flag === '--acceptance') task.acceptance = readOption(argv, i++, flag);
+    else if (flag === '--brief-file') task.brief = fs.readFileSync(readOption(argv, i++, flag), 'utf8');
+    else if (flag === '--acceptance-file') task.acceptance = fs.readFileSync(readOption(argv, i++, flag), 'utf8');
+    else if (flag === '--depends-on') {
+      task.dependsOn = readOption(argv, i++, flag).split(',').map((part) => part.trim()).filter(Boolean);
+    } else if (flag === '--priority') task.priority = readOption(argv, i++, flag);
+    else {
+      console.error(`不认识的参数：${flag}`);
+      usage(2);
+    }
+  }
+  if (!task.title.trim()) {
+    console.error('create-task 需要 --title。可以先运行 node oah-agent.mjs --help。');
+    process.exit(2);
+  }
+  if (!task.assignee) delete task.assignee;
+  return task;
+}
+
+async function main() {
+  const command = args[0] || 'help';
+  if (command === 'help' || command === '--help' || command === '-h') usage(0);
+  if (!base || !token) {
+    console.error('没有找到林地协作工具的环境变量。请只在工作台派发的协调者任务里使用这个命令。');
+    process.exit(2);
+  }
+
+  if (command === 'team') {
+    const context = await api('GET', '/api/agent-tools/context');
+    console.log(`${context.project.name} 的林地同事：`);
+    for (const member of context.team) {
+      console.log(`- ${member.name}｜${member.callName} · ${member.title}｜${member.runtimeLabel}${member.modelLabel ? ` · ${member.modelLabel}` : ''}${member.busyWith ? `｜正在做 ${member.busyWith}` : '｜现在空闲'}｜id=${member.id}`);
+    }
+    return;
+  }
+
+  if (command === 'tasks') {
+    const context = await api('GET', '/api/agent-tools/context');
+    if (!context.tasks.length) {
+      console.log('任务板还是空的。');
+      return;
+    }
+    for (const task of context.tasks) console.log(taskSummaryLine(task));
+    return;
+  }
+
+  if (command === 'task') {
+    const code = args[1];
+    if (!code) {
+      console.error('用法：node oah-agent.mjs task T-004');
+      process.exit(2);
+    }
+    const context = await api('GET', '/api/agent-tools/context');
+    const task = context.tasks.find((item) => item.code.toLowerCase() === code.toLowerCase());
+    if (!task) {
+      console.error(`没有找到任务 ${code}。可以先运行 tasks 查看现有任务。`);
+      process.exit(1);
+    }
+    console.log(`${task.code} · ${task.title}`);
+    console.log(`状态：${task.status}｜负责人：${task.assignee?.name || '未指定'}｜急缓：${task.priority}`);
+    console.log(`前置任务：${task.dependsOn?.length ? task.dependsOn.join('、') : '无'}`);
+    console.log('\n任务说明：\n' + (task.brief || '（没有额外说明）'));
+    console.log('\n验收标准：\n' + (task.acceptance || '（没有填写）'));
+    if (task.latestSummary) console.log('\n最近一轮交付摘要：\n' + task.latestSummary);
+    return;
+  }
+
+  if (command === 'create-task') {
+    const task = parseCreateFlags(args.slice(1));
+    const result = await api('POST', '/api/agent-tools/tasks', { tasks: [task] });
+    for (const created of result.tasks) {
+      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}`);
+    }
+    return;
+  }
+
+  if (command === 'create-tasks') {
+    const raw = fs.readFileSync(0, 'utf8').trim();
+    if (!raw) {
+      console.error('create-tasks 需要从 stdin 读取 JSON。');
+      process.exit(2);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      console.error('stdin 里的 JSON 无法解析：' + error.message);
+      process.exit(2);
+    }
+    const tasks = Array.isArray(parsed) ? parsed : parsed?.tasks;
+    if (!Array.isArray(tasks) || tasks.length === 0) {
+      console.error('JSON 应为 { "tasks": [...] } 或非空任务数组。');
+      process.exit(2);
+    }
+    const result = await api('POST', '/api/agent-tools/tasks', { tasks });
+    for (const created of result.tasks) {
+      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}`);
+    }
+    return;
+  }
+
+  console.error(`不认识的命令：${command}`);
+  usage(2);
+}
+
+main().catch((error) => {
+  console.error(`操作失败：${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+});

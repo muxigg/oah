@@ -1,0 +1,153 @@
+import path from 'node:path';
+import type { Agent, Project, Role, Run, Task } from '../shared/types';
+import { SPECIES } from '../shared/species';
+
+function roleBlock(role: Role, agent: Agent): string {
+  const species = SPECIES[role.species];
+  return [
+    `你是「${species.callName} · ${role.title}」，你的名字是「${agent.name}」。你是林地同事中的一员，这个岗位的信条是：${role.tagline}`,
+    '',
+    '【岗位使命】',
+    role.mission,
+    '',
+    '【你需要交出】',
+    role.deliverables,
+    '',
+    '【你的边界】',
+    role.boundaries,
+    '',
+    '【工作方式】',
+    role.prompt.trim(),
+  ].join('\n');
+}
+
+function taskBlock(task: Task): string {
+  return [
+    `【任务 ${task.code}】${task.title}`,
+    '',
+    '【任务说明】',
+    task.brief.trim() || '（没有额外说明。请按标题和验收标准完成，并在交付说明中写清你的理解。）',
+    '',
+    '【验收标准】',
+    task.acceptance.trim() || '（护林人没有单独填写验收标准。请给出可验证的完成依据，并明确说明哪些部分尚未验证。）',
+  ].join('\n');
+}
+
+function workspaceBlock(project: Project, task: Task): string {
+  return [
+    '【工作区约定】',
+    `- 你当前的工作目录就是任务 ${task.code} 的独立 Git worktree${task.branch ? `（分支 ${task.branch}）` : ''}。`,
+    '- 只在当前工作区里读写文件；不要切换分支、不要合并到主分支、不要 push，也不要改动工作区以外的目录。',
+    '- 不要读取或输出任何令牌、密钥或其他敏感凭据。',
+    '- 工作完成后不用手动合并。护林人会看你的交付物，再决定验收通过、退回修改，还是把任务交回给你。',
+    `- 项目：${project.name}${project.isDemo ? '（示例项目）' : ''}。`,
+  ].join('\n');
+}
+
+function finalNote(): string {
+  return [
+    '【交付说明】',
+    '你最后的回复就是交给护林人的交付说明。请用简洁的 Markdown 写清楚：做了什么、改了哪些文件、如何验证、还有什么风险或未完成项。不要编造没有执行过的检查。',
+  ].join('\n');
+}
+
+function coordinatorToolsBlock(role: Role): string {
+  if (role.species !== 'goose' || !role.allowedTools.includes('shell')) return '';
+  const cli = path.resolve(process.cwd(), 'bin', 'oah-agent.mjs');
+  return [
+    '【团队协作工具】',
+    '你是协调者，可以查看团队并把拆好的工作安排给各位同事。协作命令在 shell 里执行；OAH_CONTROL_URL 与 OAH_AGENT_BADGE 环境变量已经准备好，不需要手动填写，也不要把它们的值打印出来。',
+    `- 查看团队：node "${cli}" team`,
+    `- 查看任务板：node "${cli}" tasks`,
+    `- 查看任务细节（含交付摘要）：node "${cli}" task T-004`,
+    `- 创建一项任务：node "${cli}" create-task --title "标题" --assignee "同事名字" --brief "任务说明" --acceptance "验收标准" [--depends-on "T-004,T-005"] [--priority normal|high|low]`,
+    `- 批量创建：把 JSON 通过 stdin 传给 node "${cli}" create-tasks。格式：{ "tasks": [ { "key": "design", "title": "…", "assignee": "蓝尾", "brief": "…", "acceptance": "…", "priority": "normal", "dependsOn": [] }, { "key": "dev", "title": "…", "assignee": "阿堤", "dependsOn": ["design"] } ] }。dependsOn 可以填现有任务编号（如 T-004），也可以填同一批任务的 key。`,
+    '这些操作只能新建“待办/已指派”的任务，不能替护林人验收、合并，也不能直接启动其他同事或替他们完成任务。请先看现有团队与任务，避免重复创建；任务说明要自包含。创建完成后，在交付说明里列出新任务的编号、负责人和前置关系。',
+    '这是协调者的受控团队工具，不是修改业务代码的入口；除非任务本身要求写文档，否则不要动仓库文件。',
+  ].join('\n');
+}
+
+function controlledTestBlock(role: Role): string {
+  if (!role.allowedTools.includes('test') || !role.allowedTools.includes('shell')) return '';
+  const cli = path.resolve(process.cwd(), 'bin', 'oah-test.mjs');
+  return [
+    '【受控测试执行器】',
+    '这个岗位的文件与命令运行在 DSH 的 Windows 沙箱里；直接用 shell 跑 `npm test` 可能被沙箱拒绝，报 `spawn EPERM` 并不代表测试断言失败。',
+    '需要运行测试时，请在 shell 里执行：',
+    `  node "${cli}"`,
+    '它会通过工作台在当前任务工作树里运行 package.json 的 test 脚本（npm test），并返回 stdout、stderr、退出码与耗时。只使用这个受控入口，不要绕过它直接跑测试或用后台进程。它会真实运行测试，失败就是失败；拿到结果后再判断是否需要修复，并把真实退出码与输出写进交付说明。',
+  ].join('\n');
+}
+
+export interface PromptArgs {
+  task: Task;
+  role: Role;
+  agent: Agent;
+  project: Project;
+  trigger: Run['trigger'];
+  feedback?: string;
+  previousRun?: Run | null;
+  willResume: boolean;
+}
+
+export function buildRunPrompt(args: PromptArgs): string {
+  const { task, role, agent, project, trigger, feedback, previousRun, willResume } = args;
+  const helperBlocks = [coordinatorToolsBlock(role), controlledTestBlock(role)].filter(Boolean);
+  const header =
+    trigger === 'feedback'
+      ? '这是护林人对你上一轮交付的反馈。请继续完成同一个任务。'
+      : trigger === 'retry'
+        ? '上一轮工作没有顺利完成。请检查当前工作区后继续完成任务。'
+        : `请完成下面的任务，把结果留在当前工作区，然后用交付说明回复护林人。`;
+
+  const feedbackBlock = feedback?.trim()
+    ? ['', '【护林人的反馈】', feedback.trim()].join('\n')
+    : '';
+
+  if (willResume) {
+    const previousError = previousRun?.error?.trim() ? `\n上次中断原因：${previousRun.error.trim()}\n` : '';
+    return [
+      header,
+      previousError,
+      `你仍在处理任务 ${task.code}「${task.title}」。${trigger === 'feedback' ? '' : '上下文里已有这个任务的说明与岗位要求。'}`,
+      feedbackBlock,
+      '',
+      '请在原来的工作区继续：只修改当前工作区，完成后重新验证。最后的回复仍需包含：本轮改了什么、验证结果、是否还有风险或未完成项。',
+      ...helperBlocks.flatMap((block) => ['', block]),
+    ]
+      .filter((part, index, arr) => part !== '' || (index > 0 && arr[index - 1] !== ''))
+      .join('\n');
+  }
+
+  const previousBlock = previousRun
+    ? [
+        '',
+        '【上一轮的上下文】',
+        previousRun.summary?.trim()
+          ? `上一轮交付摘要：\n${previousRun.summary.trim().slice(0, 5000)}`
+          : '上一轮没有留下交付摘要。',
+        previousRun.error?.trim() ? `上一轮的中断原因：${previousRun.error.trim().slice(0, 2000)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
+  return [
+    '# 林地同事 · 任务委托',
+    '',
+    header,
+    '',
+    roleBlock(role, agent),
+    '',
+    taskBlock(task),
+    previousBlock,
+    feedbackBlock,
+    '',
+    workspaceBlock(project, task),
+    '',
+    ...helperBlocks.flatMap((block) => [block, '']),
+    finalNote(),
+  ]
+    .filter((part) => part !== null && part !== undefined)
+    .join('\n');
+}

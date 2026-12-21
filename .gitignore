@@ -1,0 +1,22 @@
+node_modules/
+dist/
+data/
+screenshots/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+*.local
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+*.log
+playwright-report/
+test-results/
