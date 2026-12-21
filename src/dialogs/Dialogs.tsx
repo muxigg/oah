@@ -9,7 +9,9 @@ import {
   LoaderCircle,
   RefreshCw,
   ShieldCheck,
+  ShieldAlert,
   Sparkles,
+  TriangleAlert,
 } from 'lucide-react';
 import type { AgentDetail, Role, RuntimeId, RuntimeInfo, Task, TaskStatus } from '../../shared/types';
 import { BUILTIN_SPECIES_ORDER, EXTENDED_SPECIES_ORDER, SPECIES, isSpeciesId, type SpeciesId } from '../../shared/species';
@@ -18,6 +20,8 @@ import {
   SANDBOX_WARNING,
   TOOL_GROUP_OPTIONS,
   defaultRolePolicy,
+  permissionRisks,
+  type PermissionRisk,
   type SandboxMode,
   type ToolGroup,
 } from '../../shared/policy';
@@ -49,6 +53,30 @@ function FormError({ message }: { message: string }) {
   return (
     <div className="form-error" role="alert">
       {message}
+    </div>
+  );
+}
+
+function PermissionRiskPanel({ groups }: { groups: Array<{ label?: string; items: PermissionRisk[] }> }) {
+  const visible = groups.filter((group) => group.items.length > 0);
+  if (visible.length === 0) return null;
+  return (
+    <div className="policy-risk-panel" role="note" aria-label="权限体检">
+      <div className="policy-risk-heading"><ShieldAlert size={15} /> 权限体检</div>
+      {visible.map((group, index) => (
+        <div className="policy-risk-group" key={`${group.label || 'runtime'}-${index}`}>
+          {group.label ? <span className="policy-risk-group-label">{group.label}</span> : null}
+          {group.items.map((risk) => (
+            <div key={risk.title} className={`policy-risk-item tone-${risk.tone}`}>
+              {risk.tone === 'info' ? <ShieldCheck size={15} /> : <TriangleAlert size={15} />}
+              <div>
+                <strong>{risk.title}</strong>
+                <p>{risk.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -424,6 +452,8 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
           <RuntimePicker runtimes={runtimes} value={runtime} onChange={handleRuntimeChange} />
           <span className="field-hint">这里只列出这台机器上真实可用的方式。未登录或未安装的选项会变灰。</span>
         </div>
+
+        <PermissionRiskPanel groups={[{ items: permissionRisks(role, runtime) }]} />
 
         <FormError message={error} />
         <div className="modal-actions modal-actions-split">
@@ -1013,7 +1043,7 @@ function RoleDialog({ roleId }: { roleId?: string }) {
         </label>
         <div className="role-policy">
           <div className="field">
-            <span className="field-label">工具权限 <em>DSH 会按这份白名单提供工具</em></span>
+            <span className="field-label">工具权限 <em>DSH 与 Claude Code 会按这份白名单限制工具</em></span>
             <div className="tool-policy-grid" role="group" aria-label="工具权限">
               {TOOL_GROUP_OPTIONS.map((option) => {
                 const active = allowedTools.includes(option.value);
@@ -1035,7 +1065,7 @@ function RoleDialog({ roleId }: { roleId?: string }) {
                 );
               })}
             </div>
-            <span className="field-hint">没有勾选的工具不会出现在 DSH 工具表里。白名单对 Claude Code / Codex 运行方式不生效，它们仍使用各自的权限设置。</span>
+            <span className="field-hint">没有勾选的工具不会出现在 DSH 工具表里；Claude Code 也会按岗位白名单传入 --tools。Codex 暂不套用岗位白名单。具体的权限风险见下方体检。</span>
           </div>
           <div className="field">
             <span className="field-label">文件沙箱 <em>DSH 运行时的文件边界</em></span>
@@ -1064,6 +1094,12 @@ function RoleDialog({ roleId }: { roleId?: string }) {
             )}
           </div>
         </div>
+        <PermissionRiskPanel
+          groups={[
+            { label: 'DSH', items: permissionRisks({ allowedTools, sandboxMode }, 'dsh') },
+            { label: 'Claude Code', items: permissionRisks({ allowedTools, sandboxMode }, 'claude') },
+          ]}
+        />
         {editing ? (
           <div className="form-callout form-callout-quiet">
             <p>这个岗位已经招募过同事。修改会立即用于它们<strong>之后</strong>的新一轮工作，不会改写以前的交付记录。</p>

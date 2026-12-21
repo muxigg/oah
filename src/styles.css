@@ -8057,3 +8057,90 @@ svg {
     padding: 18px 15px;
   }
 }
+
+/* ------------------------------ permission health --------------------------- */
+
+.policy-risk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 4px;
+  padding: 11px 13px;
+  border: 1px solid rgba(180, 125, 49, 0.24);
+  border-radius: 12px;
+  background: rgba(247, 236, 211, 0.45);
+}
+
+.policy-risk-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.policy-risk-heading svg {
+  color: #9a6e2e;
+}
+
+.policy-risk-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.policy-risk-group-label {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.policy-risk-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.policy-risk-item > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.policy-risk-item strong {
+  display: block;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.policy-risk-item p {
+  margin: 2px 0 0;
+  color: inherit;
+  opacity: 0.9;
+}
+
+.policy-risk-item.tone-danger {
+  color: #7d2f21;
+  border-color: rgba(180, 83, 61, 0.3);
+  background: rgba(248, 224, 212, 0.58);
+}
+
+.policy-risk-item.tone-warning {
+  color: #6e552f;
+  border-color: rgba(180, 125, 49, 0.25);
+  background: rgba(247, 236, 211, 0.62);
+}
+
+.policy-risk-item.tone-info {
+  color: #455f50;
+  border-color: rgba(70, 103, 78, 0.18);
+  background: rgba(226, 235, 219, 0.48);
+}
