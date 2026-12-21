@@ -40,7 +40,9 @@ import type {
   TaskDiff,
   UsageByAgent,
   UsageByModel,
+  UsageBudget,
   UsageCounts,
+  UsageAlert,
   UsageReport,
   UsageRun,
 } from '../shared/types';
@@ -194,10 +196,60 @@ app.get('/api/projects/:id', (req, res) => {
 });
 
 function emptyUsageCounts(): UsageCounts {
-  return { runs: 0, succeeded: 0, failed: 0, cancelled: 0, running: 0, successRate: 0, durationMs: 0, numTurns: 0, costUsd: 0, costAvailableRuns: 0 };
+  return {
+    runs: 0,
+    succeeded: 0,
+    failed: 0,
+    cancelled: 0,
+    running: 0,
+    successRate: 0,
+    durationMs: 0,
+    numTurns: 0,
+    costUsd: 0,
+    costAvailableRuns: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+    tokenAvailableRuns: 0,
+  };
 }
 
-function addUsageRun(counts: UsageCounts, run: { status: string; durationMs: number | null; numTurns: number | null; costUsd: number | null }) {
+interface UsageRunInput {
+  status: string;
+  durationMs: number | null;
+  numTurns: number | null;
+  costUsd: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  reasoningTokens: number | null;
+  totalTokens: number | null;
+}
+
+function usageValue(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function rowUsageInput(row: any): UsageRunInput {
+  return {
+    status: row.status as string,
+    durationMs: usageValue(row.duration_ms),
+    numTurns: usageValue(row.num_turns),
+    costUsd: usageValue(row.cost_usd),
+    inputTokens: usageValue(row.input_tokens),
+    outputTokens: usageValue(row.output_tokens),
+    cacheReadTokens: usageValue(row.cache_read_tokens),
+    cacheWriteTokens: usageValue(row.cache_write_tokens),
+    reasoningTokens: usageValue(row.reasoning_tokens),
+    totalTokens: usageValue(row.total_tokens),
+  };
+}
+
+function addUsageRun(counts: UsageCounts, run: UsageRunInput) {
   counts.runs += 1;
   if (run.status === 'succeeded') counts.succeeded += 1;
   else if (run.status === 'failed') counts.failed += 1;
@@ -209,6 +261,25 @@ function addUsageRun(counts: UsageCounts, run: { status: string; durationMs: num
     counts.costUsd += run.costUsd;
     counts.costAvailableRuns += 1;
   }
+  if (
+    run.totalTokens !== null ||
+    run.inputTokens !== null ||
+    run.outputTokens !== null ||
+    run.cacheReadTokens !== null ||
+    run.cacheWriteTokens !== null
+  ) {
+    const input = run.inputTokens ?? 0;
+    const output = run.outputTokens ?? 0;
+    const cacheRead = run.cacheReadTokens ?? 0;
+    const cacheWrite = run.cacheWriteTokens ?? 0;
+    counts.inputTokens += input;
+    counts.outputTokens += output;
+    counts.cacheReadTokens += cacheRead;
+    counts.cacheWriteTokens += cacheWrite;
+    counts.reasoningTokens += run.reasoningTokens ?? 0;
+    counts.totalTokens += run.totalTokens ?? input + output + cacheRead + cacheWrite;
+    counts.tokenAvailableRuns += 1;
+  }
 }
 
 function finalizeUsageCounts(counts: UsageCounts) {
@@ -218,7 +289,18 @@ function finalizeUsageCounts(counts: UsageCounts) {
 
 app.get('/api/projects/:id/usage', (req, res) => {
   const project = requireProject(req.params.id);
-  const rows = db
+  const parseBoundary = (value: unknown, label: string): number | null => {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const parsed = Date.parse(value);
+    if (Number.isNaN(parsed)) throw new HttpError(400, `${label} 不是有效的时间。`);
+    return parsed;
+  };
+  const queryFrom = parseBoundary(req.query.from, '开始时间');
+  const queryTo = parseBoundary(req.query.to, '结束时间');
+  if (queryFrom !== null && queryTo !== null && queryFrom > queryTo) {
+    throw new HttpError(400, '开始时间不能晚于结束时间。');
+  }
+  const allRows = db
     .prepare(
       `SELECT r.*, t.code AS task_code, t.title AS task_title,
               a.name AS agent_name, a.role_id AS agent_role_id, a.model AS agent_model, a.runtime AS agent_runtime
@@ -229,6 +311,10 @@ app.get('/api/projects/:id/usage', (req, res) => {
        ORDER BY r.created_at DESC, r.seq DESC`,
     )
     .all(project.id) as any[];
+  const rows = allRows.filter((row) => {
+    const at = Date.parse(row.created_at);
+    return (queryFrom === null || at >= queryFrom) && (queryTo === null || at <= queryTo);
+  });
   const rolesById = new Map(listRoles(db).map((role) => [role.id, role]));
   const projectAgents = listAgents(db, project.id);
   const agentById = new Map(projectAgents.map((agent) => [agent.id, agent]));
@@ -268,12 +354,7 @@ app.get('/api/projects/:id/usage', (req, res) => {
     const runtime = row.runtime || row.agent_runtime || agent?.runtime || 'unknown';
     const model = row.agent_model || agent?.model || null;
     const info = modelInfo(runtime, model);
-    const runCounts = {
-      status: row.status as string,
-      durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : null,
-      numTurns: typeof row.num_turns === 'number' ? row.num_turns : null,
-      costUsd: typeof row.cost_usd === 'number' ? row.cost_usd : null,
-    };
+    const runCounts = rowUsageInput(row);
     addUsageRun(totals, runCounts);
     let agentStats = byAgentMap.get(row.agent_id);
     if (!agentStats) {
@@ -310,9 +391,15 @@ app.get('/api/projects/:id/usage', (req, res) => {
         modelLabel: info.modelLabel,
         status: row.status,
         trigger: row.trigger,
-        durationMs: typeof row.duration_ms === 'number' ? row.duration_ms : null,
-        numTurns: typeof row.num_turns === 'number' ? row.num_turns : null,
-        costUsd: typeof row.cost_usd === 'number' ? row.cost_usd : null,
+        durationMs: runCounts.durationMs,
+        numTurns: runCounts.numTurns,
+        costUsd: runCounts.costUsd,
+        inputTokens: runCounts.inputTokens,
+        outputTokens: runCounts.outputTokens,
+        cacheReadTokens: runCounts.cacheReadTokens,
+        cacheWriteTokens: runCounts.cacheWriteTokens,
+        reasoningTokens: runCounts.reasoningTokens,
+        totalTokens: runCounts.totalTokens,
         createdAt: row.created_at,
         endedAt: row.ended_at ?? null,
       });
@@ -325,13 +412,84 @@ app.get('/api/projects/:id/usage', (req, res) => {
     agent.avgDurationMs = finished > 0 ? Math.round(agent.durationMs / finished) : 0;
   }
   for (const model of byModelMap.values()) finalizeUsageCounts(model);
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const thisMonth = emptyUsageCounts();
+  for (const row of allRows) {
+    const at = Date.parse(row.created_at);
+    if (at >= monthStart.getTime() && at < monthEnd.getTime()) addUsageRun(thisMonth, rowUsageInput(row));
+  }
+  finalizeUsageCounts(thisMonth);
+  const alerts: UsageAlert[] = [];
+  const checkBudget = (
+    metric: UsageAlert['metric'],
+    label: string,
+    used: number,
+    limit: number | null,
+    hasData: boolean,
+    format: (value: number) => string,
+  ) => {
+    if (limit === null || !hasData) return;
+    const ratio = limit > 0 ? used / limit : used > 0 ? 1 : 0;
+    if (ratio < 0.8) return;
+    const level: UsageAlert['level'] = ratio >= 1 ? 'over' : 'warn';
+    alerts.push({
+      metric,
+      level,
+      used,
+      limit,
+      ratio: Math.round(ratio * 1000) / 1000,
+      message:
+        level === 'over'
+          ? `本月${label}已到预算：${format(used)} / ${format(limit)}`
+          : `本月${label}已用 ${Math.round(ratio * 100)}%：${format(used)} / ${format(limit)}`,
+    });
+  };
+  checkBudget('runs', '运行轮次', thisMonth.runs, project.budgetRuns, true, (value) => `${value} 轮`);
+  checkBudget('tokens', 'Token', thisMonth.totalTokens, project.budgetTokens, thisMonth.tokenAvailableRuns > 0, (value) => value.toLocaleString('en-US'));
+  checkBudget('cost', '费用', thisMonth.costUsd, project.budgetCostUsd, thisMonth.costAvailableRuns > 0, (value) => `$${value.toFixed(2)}`);
+  const budget: UsageBudget = {
+    periodStart: monthStart.toISOString(),
+    periodEnd: monthEnd.toISOString(),
+    runsLimit: project.budgetRuns,
+    tokensLimit: project.budgetTokens,
+    costLimitUsd: project.budgetCostUsd,
+    alerts,
+  };
   const report: UsageReport = {
     totals,
     byAgent: [...byAgentMap.values()].sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name, 'zh-Hans-CN')),
     byModel: [...byModelMap.values()].sort((a, b) => b.runs - a.runs),
     recentRuns,
+    thisMonth,
+    budget,
   };
   res.json(report);
+});
+
+const projectBudgetSchema = z.object({
+  budgetRuns: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  budgetTokens: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  budgetCostUsd: z.number().min(0).max(1_000_000).nullable().optional(),
+});
+
+app.patch('/api/projects/:id/budget', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(projectBudgetSchema, req.body ?? {});
+  const next = {
+    budgetRuns: body.budgetRuns !== undefined ? body.budgetRuns : project.budgetRuns,
+    budgetTokens: body.budgetTokens !== undefined ? body.budgetTokens : project.budgetTokens,
+    budgetCostUsd: body.budgetCostUsd !== undefined ? body.budgetCostUsd : project.budgetCostUsd,
+  };
+  db.prepare('UPDATE projects SET budget_runs = ?, budget_tokens = ?, budget_cost_usd = ? WHERE id = ?').run(
+    next.budgetRuns,
+    next.budgetTokens,
+    next.budgetCostUsd,
+    project.id,
+  );
+  broadcast('project.budget', { projectId: project.id });
+  res.json(getProject(db, project.id));
 });
 
 /* ----------------------------------- roles --------------------------------- */

@@ -555,3 +555,47 @@ test('用量统计按同事和模型汇总真实运行，数字和运行列表�
   assert.equal(after.recentRuns[0].taskCode, task.code);
   assert.equal(after.recentRuns[0].status, 'succeeded');
 });
+
+test('用量可以按时间范围筛选，月度预算能保存并触发告警', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const base = `/api/projects/${project.id}/usage`;
+  const before = await api('GET', base);
+  assert.ok(before.totals.runs > 0);
+  assert.ok(before.thisMonth.runs > 0);
+  assert.equal(typeof before.budget.alerts, 'object');
+  assert.equal(before.budget.runsLimit, null);
+
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  const futureReport = await api('GET', `${base}?from=${encodeURIComponent(future)}`);
+  assert.equal(futureReport.totals.runs, 0);
+  assert.equal(futureReport.recentRuns.length, 0);
+  assert.equal(futureReport.thisMonth.runs, before.thisMonth.runs);
+  const wideReport = await api('GET', `${base}?from=${encodeURIComponent('2000-01-01T00:00:00.000Z')}&to=${encodeURIComponent(future)}`);
+  assert.equal(wideReport.totals.runs, before.totals.runs);
+  const badRange = await api('GET', `${base}?from=not-a-date`, undefined, 400);
+  assert.match(badRange.error, /不是有效的时间/);
+
+  const limit = Math.max(1, before.thisMonth.runs);
+  const updated = await api('PATCH', `/api/projects/${project.id}/budget`, {
+    budgetRuns: limit,
+    budgetTokens: 1_000_000,
+    budgetCostUsd: 25,
+  });
+  assert.equal(updated.budgetRuns, limit);
+  assert.equal(updated.budgetTokens, 1_000_000);
+  assert.equal(updated.budgetCostUsd, 25);
+  const withBudget = await api('GET', base);
+  assert.equal(withBudget.budget.runsLimit, limit);
+  assert.equal(withBudget.budget.tokensLimit, 1_000_000);
+  assert.ok(withBudget.budget.alerts.some((alert: any) => alert.metric === 'runs' && alert.level === 'over'));
+  const refreshed = await api('GET', '/api/bootstrap');
+  assert.equal(refreshed.projects[0].budgetRuns, limit);
+  const invalidBudget = await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: -1 }, 400);
+  assert.ok(invalidBudget.error);
+
+  const cleared = await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: null, budgetTokens: null, budgetCostUsd: null });
+  assert.equal(cleared.budgetRuns, null);
+  const afterClear = await api('GET', base);
+  assert.deepEqual(afterClear.budget.alerts, []);
+});

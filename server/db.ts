@@ -35,7 +35,10 @@ export function openDatabase(dir: string): DB {
       repo_path TEXT NOT NULL,
       base_branch TEXT NOT NULL,
       is_demo INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      budget_runs INTEGER,
+      budget_tokens INTEGER,
+      budget_cost_usd REAL
     );
 
     CREATE TABLE IF NOT EXISTS roles (
@@ -103,6 +106,12 @@ export function openDatabase(dir: string): DB {
       error TEXT NOT NULL DEFAULT '',
       exit_code INTEGER,
       cost_usd REAL,
+      input_tokens INTEGER,
+      output_tokens INTEGER,
+      cache_read_tokens INTEGER,
+      cache_write_tokens INTEGER,
+      reasoning_tokens INTEGER,
+      total_tokens INTEGER,
       duration_ms INTEGER,
       num_turns INTEGER,
       created_at TEXT NOT NULL,
@@ -145,6 +154,16 @@ export function openDatabase(dir: string): DB {
   if (!runColumns.some((column) => column.name === 'runtime')) {
     db.exec("ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''");
   }
+  if (!runColumns.some((column) => column.name === 'input_tokens')) db.exec('ALTER TABLE runs ADD COLUMN input_tokens INTEGER');
+  if (!runColumns.some((column) => column.name === 'output_tokens')) db.exec('ALTER TABLE runs ADD COLUMN output_tokens INTEGER');
+  if (!runColumns.some((column) => column.name === 'cache_read_tokens')) db.exec('ALTER TABLE runs ADD COLUMN cache_read_tokens INTEGER');
+  if (!runColumns.some((column) => column.name === 'cache_write_tokens')) db.exec('ALTER TABLE runs ADD COLUMN cache_write_tokens INTEGER');
+  if (!runColumns.some((column) => column.name === 'reasoning_tokens')) db.exec('ALTER TABLE runs ADD COLUMN reasoning_tokens INTEGER');
+  if (!runColumns.some((column) => column.name === 'total_tokens')) db.exec('ALTER TABLE runs ADD COLUMN total_tokens INTEGER');
+  const projectColumns = db.prepare('PRAGMA table_info(projects)').all() as any[];
+  if (!projectColumns.some((column) => column.name === 'budget_runs')) db.exec('ALTER TABLE projects ADD COLUMN budget_runs INTEGER');
+  if (!projectColumns.some((column) => column.name === 'budget_tokens')) db.exec('ALTER TABLE projects ADD COLUMN budget_tokens INTEGER');
+  if (!projectColumns.some((column) => column.name === 'budget_cost_usd')) db.exec('ALTER TABLE projects ADD COLUMN budget_cost_usd REAL');
   const taskColumns = db.prepare('PRAGMA table_info(tasks)').all() as any[];
   if (!taskColumns.some((column) => column.name === 'depends_on')) {
     db.exec("ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'");
@@ -189,6 +208,9 @@ export function mapProject(r: any): Project {
     baseBranch: r.base_branch,
     isDemo: Boolean(r.is_demo),
     createdAt: r.created_at,
+    budgetRuns: r.budget_runs ?? null,
+    budgetTokens: r.budget_tokens ?? null,
+    budgetCostUsd: r.budget_cost_usd ?? null,
   };
 }
 
@@ -280,6 +302,12 @@ export function mapRun(r: any): Run {
     error: r.error ?? '',
     exitCode: r.exit_code ?? null,
     costUsd: r.cost_usd ?? null,
+    inputTokens: r.input_tokens ?? null,
+    outputTokens: r.output_tokens ?? null,
+    cacheReadTokens: r.cache_read_tokens ?? null,
+    cacheWriteTokens: r.cache_write_tokens ?? null,
+    reasoningTokens: r.reasoning_tokens ?? null,
+    totalTokens: r.total_tokens ?? null,
     durationMs: r.duration_ms ?? null,
     numTurns: r.num_turns ?? null,
     createdAt: r.created_at,

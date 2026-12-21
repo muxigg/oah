@@ -316,6 +316,14 @@ export class RunManager {
     }
     const endedAt = nowIso();
     const elapsed = outcome.durationMs ?? Math.max(0, Date.now() - active.startedAtMs);
+    const tokenParams = [
+      outcome.inputTokens ?? null,
+      outcome.outputTokens ?? null,
+      outcome.cacheReadTokens ?? null,
+      outcome.cacheWriteTokens ?? null,
+      outcome.reasoningTokens ?? null,
+      outcome.totalTokens ?? null,
+    ] as const;
 
     const isTimeout = active.cancelReason === 'timeout';
     const isCancelled = outcome.status === 'cancelled' || active.cancelReason === 'user';
@@ -325,9 +333,9 @@ export class RunManager {
       addEvent(this.db, run, project.id, 'error', '工作时间到上限', message);
       this.db
         .prepare(
-          "UPDATE runs SET status = 'failed', error = ?, summary = ?, exit_code = ?, duration_ms = ?, num_turns = ?, ended_at = ? WHERE id = ?",
+          "UPDATE runs SET status = 'failed', error = ?, summary = ?, exit_code = ?, duration_ms = ?, num_turns = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, reasoning_tokens = ?, total_tokens = ?, ended_at = ? WHERE id = ?",
         )
-        .run(message, outcome.summary || '', outcome.exitCode, elapsed, outcome.numTurns ?? null, endedAt, run.id);
+        .run(message, outcome.summary || '', outcome.exitCode, elapsed, outcome.numTurns ?? null, ...tokenParams, endedAt, run.id);
       this.db.prepare("UPDATE tasks SET status = 'blocked', updated_at = ? WHERE id = ?").run(endedAt, task.id);
       addActivity(this.db, project.id, 'fail', `「${task.title}」工作时间太长，被自动停下了。`, {
         agentId: active.agentId,
@@ -336,9 +344,9 @@ export class RunManager {
     } else if (isCancelled) {
       this.db
         .prepare(
-          "UPDATE runs SET status = 'cancelled', error = ?, summary = ?, exit_code = ?, duration_ms = ?, num_turns = ?, ended_at = ? WHERE id = ?",
+          "UPDATE runs SET status = 'cancelled', error = ?, summary = ?, exit_code = ?, duration_ms = ?, num_turns = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, reasoning_tokens = ?, total_tokens = ?, ended_at = ? WHERE id = ?",
         )
-        .run('护林人叫停了这一轮工作。', outcome.summary || '', outcome.exitCode, elapsed, outcome.numTurns ?? null, endedAt, run.id);
+        .run('护林人叫停了这一轮工作。', outcome.summary || '', outcome.exitCode, elapsed, outcome.numTurns ?? null, ...tokenParams, endedAt, run.id);
       this.db.prepare("UPDATE tasks SET status = 'todo', updated_at = ? WHERE id = ?").run(endedAt, task.id);
       addActivity(this.db, project.id, 'stop', `护林人叫停了「${task.title}」，任务回到了待办。`, {
         agentId: active.agentId,
@@ -354,7 +362,7 @@ export class RunManager {
       }
       this.db
         .prepare(
-          `UPDATE runs SET status = 'succeeded', summary = ?, error = ?, exit_code = ?, cost_usd = ?, duration_ms = ?, num_turns = ?,
+          `UPDATE runs SET status = 'succeeded', summary = ?, error = ?, exit_code = ?, cost_usd = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, reasoning_tokens = ?, total_tokens = ?, duration_ms = ?, num_turns = ?,
              session_id = COALESCE(?, session_id), ended_at = ? WHERE id = ?`,
         )
         .run(
@@ -362,6 +370,7 @@ export class RunManager {
           commitNote,
           outcome.exitCode,
           outcome.costUsd ?? null,
+          ...tokenParams,
           elapsed,
           outcome.numTurns ?? null,
           outcome.sessionId ?? null,
@@ -377,9 +386,9 @@ export class RunManager {
       const message = outcome.error || '这一轮工作没有正常结束。';
       this.db
         .prepare(
-          "UPDATE runs SET status = 'failed', summary = ?, error = ?, exit_code = ?, cost_usd = ?, duration_ms = ?, num_turns = ?, ended_at = ? WHERE id = ?",
+          "UPDATE runs SET status = 'failed', summary = ?, error = ?, exit_code = ?, cost_usd = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, reasoning_tokens = ?, total_tokens = ?, duration_ms = ?, num_turns = ?, ended_at = ? WHERE id = ?",
         )
-        .run(outcome.summary || '', message, outcome.exitCode, outcome.costUsd ?? null, elapsed, outcome.numTurns ?? null, endedAt, run.id);
+        .run(outcome.summary || '', message, outcome.exitCode, outcome.costUsd ?? null, ...tokenParams, elapsed, outcome.numTurns ?? null, endedAt, run.id);
       this.db.prepare("UPDATE tasks SET status = 'blocked', updated_at = ? WHERE id = ?").run(endedAt, task.id);
       addActivity(this.db, project.id, 'fail', `「${task.title}」的工作中断了：${message.split('\n')[0].slice(0, 100)}`, {
         agentId: active.agentId,

@@ -42,10 +42,14 @@ export function useAgentDetail(agentId: string | undefined) {
   });
 }
 
-export function useUsageReport(projectId: string | null) {
+export function useUsageReport(projectId: string | null, range?: { from?: string; to?: string }) {
+  const params = new URLSearchParams();
+  if (range?.from) params.set('from', range.from);
+  if (range?.to) params.set('to', range.to);
+  const query = params.toString();
   return useQuery({
-    queryKey: ['usage', projectId],
-    queryFn: () => api<UsageReport>('GET', `/api/projects/${projectId}/usage`),
+    queryKey: ['usage', projectId, range?.from ?? '', range?.to ?? ''],
+    queryFn: () => api<UsageReport>('GET', `/api/projects/${projectId}/usage${query ? `?${query}` : ''}`),
     enabled: Boolean(projectId),
   });
 }

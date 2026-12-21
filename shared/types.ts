@@ -14,6 +14,9 @@ export interface Project {
   baseBranch: string;
   isDemo: boolean;
   createdAt: string;
+  budgetRuns: number | null;
+  budgetTokens: number | null;
+  budgetCostUsd: number | null;
 }
 
 export interface ProjectSummary extends Project {
@@ -85,6 +88,12 @@ export interface Run {
   error: string;
   exitCode: number | null;
   costUsd: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  reasoningTokens: number | null;
+  totalTokens: number | null;
   durationMs: number | null;
   numTurns: number | null;
   createdAt: string;
@@ -173,6 +182,13 @@ export interface UsageCounts {
   numTurns: number;
   costUsd: number;
   costAvailableRuns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  tokenAvailableRuns: number;
 }
 
 export interface UsageByAgent extends UsageCounts {
@@ -208,8 +224,32 @@ export interface UsageRun {
   durationMs: number | null;
   numTurns: number | null;
   costUsd: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  reasoningTokens: number | null;
+  totalTokens: number | null;
   createdAt: string;
   endedAt: string | null;
+}
+
+export interface UsageAlert {
+  metric: 'runs' | 'tokens' | 'cost';
+  level: 'warn' | 'over';
+  used: number;
+  limit: number;
+  ratio: number;
+  message: string;
+}
+
+export interface UsageBudget {
+  periodStart: string;
+  periodEnd: string;
+  runsLimit: number | null;
+  tokensLimit: number | null;
+  costLimitUsd: number | null;
+  alerts: UsageAlert[];
 }
 
 export interface UsageReport {
@@ -217,6 +257,8 @@ export interface UsageReport {
   byAgent: UsageByAgent[];
   byModel: UsageByModel[];
   recentRuns: UsageRun[];
+  thisMonth: UsageCounts;
+  budget: UsageBudget;
 }
 
 export interface TaskDetail {

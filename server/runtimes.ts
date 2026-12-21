@@ -198,6 +198,12 @@ export interface AgentRunOutcome {
   costUsd?: number | null;
   durationMs?: number | null;
   numTurns?: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+  reasoningTokens?: number | null;
+  totalTokens?: number | null;
 }
 
 export interface AgentRunHandle {
@@ -688,6 +694,29 @@ function startDsh(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
   let lastText = '';
   let errorText = '';
   let stepCount = 0;
+  const usageTotals = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+    samples: 0,
+  };
+  const tokenOutcome = (): Pick<
+    AgentRunOutcome,
+    'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'reasoningTokens' | 'totalTokens'
+  > => {
+    if (usageTotals.samples === 0) return {};
+    return {
+      inputTokens: usageTotals.inputTokens,
+      outputTokens: usageTotals.outputTokens,
+      cacheReadTokens: usageTotals.cacheReadTokens,
+      cacheWriteTokens: usageTotals.cacheWriteTokens,
+      reasoningTokens: usageTotals.reasoningTokens,
+      totalTokens: usageTotals.totalTokens,
+    };
+  };
   const callLabels = new Map<string, string>();
 
   const proc = new ManagedProcess(dshCommand(), args, { cwd: ctx.cwd, env: ctx.env }, (line) => {
@@ -726,6 +755,20 @@ function startDsh(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
       }
     } else if (obj.type === 'status') {
       if (typeof obj.step === 'number') stepCount = Math.max(stepCount, obj.step);
+      if (obj.phase === 'step_end' && obj.usage && typeof obj.usage === 'object') {
+        const usage = obj.usage;
+        const input = numeric(usage.inputTokens) ?? 0;
+        const output = numeric(usage.outputTokens) ?? 0;
+        const cacheRead = numeric(usage.cacheReadTokens) ?? 0;
+        const cacheWrite = numeric(usage.cacheWriteTokens) ?? 0;
+        usageTotals.inputTokens += input;
+        usageTotals.outputTokens += output;
+        usageTotals.cacheReadTokens += cacheRead;
+        usageTotals.cacheWriteTokens += cacheWrite;
+        usageTotals.reasoningTokens += numeric(usage.reasoningTokens) ?? 0;
+        usageTotals.totalTokens += numeric(usage.totalTokens) ?? input + output + cacheRead + cacheWrite;
+        usageTotals.samples += 1;
+      }
     } else if (obj.type === 'final') {
       finalPayload = obj;
       if (typeof obj.sessionId === 'string' && obj.sessionId) {
@@ -743,7 +786,7 @@ function startDsh(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
     cancel: () => proc.cancel(),
     promise: (async () => {
       const result = await proc.closed;
-      if (result.cancelled) return { status: 'cancelled', exitCode: result.exitCode, summary: lastText, error: '' };
+      if (result.cancelled) return { status: 'cancelled', exitCode: result.exitCode, summary: lastText, error: '', ...tokenOutcome() };
       if (result.spawnError) return makeFailure(`无法启动 DSH：${result.spawnError.message}`);
       const reasonKind = finalPayload?.reason?.kind;
       const reasonError = dshReasonError(finalPayload?.reason);
@@ -755,6 +798,7 @@ function startDsh(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
           sessionId: finalPayload.sessionId || sessionId,
           costUsd: null,
           numTurns: stepCount || null,
+          ...tokenOutcome(),
         };
       }
       const diagnostics = result.stderr
@@ -763,7 +807,7 @@ function startDsh(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
         .filter((s) => s && !s.startsWith('dsh: reasoning:'));
       const err = errorText || reasonError || diagnostics.slice(-4).join(' ') || `DSH 退出码 ${result.exitCode}`;
       ctx.onEvent('error', '工作没有完成', clip(err, 2200));
-      return makeFailure(err, result.exitCode);
+      return { ...makeFailure(err, result.exitCode), ...tokenOutcome() };
     })(),
   };
 }
