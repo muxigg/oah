@@ -210,8 +210,162 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.getByText('把堤坝一点点筑起来，也把边界守好。').waitFor();
 
+    log('Runtime manager: inspect runtimes, then hire through the Claude Code entry when available');
+    const runtimesNow = await (await fetch(`${base}/api/runtimes?refresh=1`)).json();
+    const claudeRuntime = runtimesNow.find((runtime: any) => runtime.id === 'claude');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^运行方式/ }).click();
+    await page.waitForURL(`${base}/runtimes`);
+    await page.locator('.runtime-card').first().waitFor();
+    const runtimeLabels = await page.locator('.runtime-card h2').allInnerTexts();
+    for (const label of ['DeepSeek Harness', 'Claude Code', 'Codex CLI', '彩排模式']) {
+      assert.ok(runtimeLabels.includes(label), `runtime manager should list ${label}`);
+    }
+    let retireCandidateName = '阿试';
+    let retireProfileUrl = '';
+    if (claudeRuntime?.available) {
+      await page.getByRole('button', { name: /用 Claude Code 招募同事/ }).click();
+      let dialog = page.getByRole('dialog');
+      await dialog.waitFor();
+      assert.equal((await dialog.locator('.runtime-option.is-selected strong').innerText()).trim(), 'Claude Code');
+      await page.getByLabel('给它起个名字').fill('小试');
+      await dialog.locator('.policy-risk-item.tone-danger').waitFor();
+      assert.match(await dialog.locator('.policy-risk-panel').innerText(), /运行命令不受文件沙箱约束/);
+      await dialog.getByRole('button', { name: /欢迎加入林地/ }).click();
+      await page.waitForURL(/\/colleagues\//);
+      await page.getByRole('heading', { name: '小试', level: 1 }).waitFor();
+      assert.match(await page.locator('.agent-hero .runtime-chip').innerText(), /Claude Code/);
+      retireCandidateName = '小试';
+      retireProfileUrl = page.url();
+    } else {
+      await page.locator('.runtime-card.is-unavailable', { hasText: 'Claude Code' }).waitFor();
+    }
+
+    log('Create a custom role with the extended fox nature');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^角色图鉴/ }).click();
+    await page.waitForURL(`${base}/roles`);
+    await page.getByRole('button', { name: /创造一个自定义岗位/ }).click();
+    let dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: '狐狸', exact: true }).click();
+    await dialog.locator('.species-extension-hint').waitFor();
+    await page.getByLabel('岗位名称').fill('野狐观察员');
+    await page.getByLabel('一句岗位信条').fill('先看清风向，再轻轻落步。');
+    await page.getByLabel('岗位使命').fill('观察项目里容易忽略的变化，把线索整理给同伴。');
+    await page.getByLabel(/它会带来/).fill('观察记录\n值得继续追的线索');
+    await page.getByLabel(/它不会/).fill('不修改业务代码\n不替同事做验收决定');
+    await page.getByLabel(/工作手册/).fill('先读上下文，再写下观察和下一步建议。');
+    await page.getByRole('button', { name: /把新岗位写进图鉴/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: /狐狸 · 野狐观察员/ }).waitFor();
+    const foxBoot = await (await fetch(`${base}/api/bootstrap`)).json();
+    assert.ok(foxBoot.roles.some((role: any) => role.title === '野狐观察员' && role.species === 'fox'));
+
+    log('Retire and reinvite a colleague through the profile page');
+    if (!retireProfileUrl) {
+      const bundleNow = await (await fetch(`${base}/api/projects/${(await (await fetch(`${base}/api/bootstrap`)).json()).projects[0].id}`)).json();
+      const candidate = bundleNow.agents.find((agent: any) => agent.name === retireCandidateName);
+      assert.ok(candidate, 'retirement candidate should exist');
+      retireProfileUrl = `${base}/colleagues/${candidate.id}`;
+    }
+    await page.goto(retireProfileUrl, { waitUntil: 'networkidle' });
+    page.once('dialog', async (confirm) => confirm.accept());
+    await page.getByRole('button', { name: /让同事离职/ }).click();
+    await page.locator('.agent-retired-banner').waitFor();
+    assert.match(await page.locator('.agent-now').innerText(), /已离职/);
+    assert.equal(await page.getByRole('button', { name: /重新邀请回林地/ }).count(), 1);
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+    assert.equal((await page.locator('.roster-section').innerText()).includes(retireCandidateName), false);
+    await page.goto(retireProfileUrl, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /重新邀请回林地/ }).click();
+    await page.locator('.agent-retired-banner').waitFor({ state: 'detached' });
+    assert.equal((await page.locator('.agent-now').innerText()).includes('已离职'), false);
+
+    log('Project settings: save test settings, clean worktrees, and keep historical diffs');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^项目设置/ }).click();
+    await page.waitForURL(`${base}/settings`);
+    const settingsCommand = page.locator('.settings-command-input');
+    await settingsCommand.waitFor();
+    const workspacesBefore = await (await fetch(`${base}/api/projects/${(await (await fetch(`${base}/api/bootstrap`)).json()).projects[0].id}/workspaces`)).json();
+    assert.ok(workspacesBefore.cleanableCount > 0, 'the completed test task should have a cleanable worktree');
+    await settingsCommand.fill('node --test');
+    await page.locator('.install-option').filter({ hasText: '不安装依赖' }).click();
+    await page.getByRole('button', { name: /保存测试设置/ }).click();
+    await waitFor('test settings saved', async () => {
+      const bootNow = await (await fetch(`${base}/api/bootstrap`)).json();
+      return bootNow.projects[0].testCommand === 'node --test' && bootNow.projects[0].testInstall === 'none';
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await page.locator('.settings-command-input').inputValue(), 'node --test');
+    assert.equal((await page.locator('.install-option.is-selected strong').innerText()).trim(), '不安装依赖');
+    await page.locator('.settings-command-input').fill('npm test');
+    await page.locator('.install-option').filter({ hasText: '自动识别' }).click();
+    await page.getByRole('button', { name: /保存测试设置/ }).click();
+    await waitFor('test settings restored', async () => {
+      const bootNow = await (await fetch(`${base}/api/bootstrap`)).json();
+      return bootNow.projects[0].testCommand === 'npm test' && bootNow.projects[0].testInstall === 'auto';
+    });
+    const workspacePanel = page.locator('.workspace-panel');
+    await workspacePanel.waitFor();
+    await workspacePanel.scrollIntoViewIfNeeded();
+    await waitFor('worktree cleanup button enabled', async () => await workspacePanel.locator('.workspace-clean-button').isEnabled());
+    page.once('dialog', async (confirm) => confirm.accept());
+    const cleanupResponse = page.waitForResponse((response) => response.url().includes('/workspaces/cleanup') && response.request().method() === 'POST');
+    await workspacePanel.locator('.workspace-clean-button').click();
+    const cleanupResult = await (await cleanupResponse).json();
+    assert.ok(cleanupResult.cleaned.length > 0);
+    assert.equal(cleanupResult.failed.length, 0);
+    await waitFor('cleaned worktrees reflected', async () => {
+      const projectNow = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+      return (await (await fetch(`${base}/api/projects/${projectNow.id}/workspaces`)).json()).worktreeCount === 0;
+    });
+    await page.goto(taskUrl, { waitUntil: 'networkidle' });
+    await page.locator('.diff-files').getByText('docs/crew-notes/T-001.md').waitFor();
+
+    log('Backups: create a snapshot, restore a marker role away, and delete the pre-restore snapshot');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^备份与恢复/ }).click();
+    await page.waitForURL(`${base}/backups`);
+    await page.getByRole('button', { name: /立即备份/ }).click();
+    await page.locator('.backup-row').first().waitFor();
+    const manualReport = await (await fetch(`${base}/api/backups`)).json();
+    assert.ok(manualReport.backups.some((backup: any) => backup.kind === 'manual' && backup.valid));
+    const markerRole = await (await fetch(`${base}/api/roles`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        species: 'fox',
+        title: '恢复测试标记岗位',
+        tagline: '应被恢复撤销。',
+        mission: '仅用于测试。',
+        deliverables: '标记记录',
+        boundaries: '不改真实代码',
+        prompt: '仅用于备份恢复测试。',
+      }),
+    })).json();
+    assert.ok((await (await fetch(`${base}/api/bootstrap`)).json()).roles.some((role: any) => role.id === markerRole.id));
+    await page.reload({ waitUntil: 'networkidle' });
+    page.once('dialog', async (confirm) => confirm.accept());
+    const restoreResponse = page.waitForResponse((response) => response.url().includes('/restore') && response.request().method() === 'POST');
+    await page.locator('.backup-row').filter({ has: page.locator('.backup-kind.is-manual') }).getByRole('button', { name: /恢复/ }).first().click();
+    await restoreResponse;
+    await waitFor('marker role removed by restore', async () => {
+      const bootNow = await (await fetch(`${base}/api/bootstrap`)).json();
+      return !bootNow.roles.some((role: any) => role.id === markerRole.id);
+    });
+    const backupAfterRestore = await (await fetch(`${base}/api/backups`)).json();
+    assert.ok(backupAfterRestore.backups.some((backup: any) => backup.kind === 'pre-restore'));
+    const preRestoreRow = page.locator('.backup-row').filter({ has: page.locator('.backup-kind.is-pre-restore') });
+    await preRestoreRow.waitFor();
+    page.once('dialog', async (confirm) => confirm.accept());
+    await preRestoreRow.getByRole('button', { name: /删除/ }).click();
+    await waitFor('pre-restore snapshot deleted', async () => {
+      const reportNow = await (await fetch(`${base}/api/backups`)).json();
+      return reportNow.backups.every((backup: any) => backup.kind !== 'pre-restore');
+    });
+    const finalBackups = await (await fetch(`${base}/api/backups`)).json();
+    assert.ok(finalBackups.backups.some((backup: any) => backup.kind === 'manual'));
+
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
-    console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → feedback → merge → custom role → role edit.');
+    console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore.');
   } catch (error) {
     failed = true;
     console.error('\nUI walkthrough failed:', error);
