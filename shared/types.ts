@@ -331,6 +331,18 @@ export interface TaskDetail {
   runs: Array<Run & { events: RunEvent[] }>;
   diff: TaskDiff;
   project: Project;
+  reviewComments: ReviewComment[];
+}
+
+export interface ReviewComment {
+  id: string;
+  taskId: string;
+  runId: string;
+  filePath: string;
+  side: 'new' | 'old';
+  line: number;
+  body: string;
+  createdAt: string;
 }
 
 export interface AgentDetail {

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
 
 const root = path.resolve(import.meta.dirname, '..');
 let tmp = '';
@@ -838,4 +839,59 @@ test('验收清单可以逐项勾选，修改标准或重新开工后会重置',
   detail = await api('GET', `/api/tasks/${task.id}`);
   assert.equal(detail.task.status, 'done');
   assert.deepEqual(detail.task.acceptanceChecks, [0, 1]);
+});
+
+test('行内意见绑定到具体差异行，退回重做后由新一轮接管', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const worker = bundle.agents.find((agent: any) => agent.runtime === 'demo' && !agent.retiredAt);
+  assert.ok(worker);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '行内意见测试',
+    assigneeAgentId: worker.id,
+  }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  let detail = await waitFor('行内意见测试第一轮待验收', async () => {
+    const current = await api('GET', `/api/tasks/${task.id}`);
+    return current.task.status === 'awaiting_review' ? current : null;
+  });
+  const firstAnchor = parseUnifiedDiff(detail.diff.diff).map(diffLineAnchor).find(Boolean);
+  assert.ok(firstAnchor, 'the demo delivery should have a reviewable line');
+  const comment = await api('POST', `/api/tasks/${task.id}/review-comments`, {
+    ...firstAnchor,
+    body: '这一行请再解释一下。',
+  }, 201);
+  assert.equal(comment.taskId, task.id);
+  assert.equal(comment.runId, detail.runs[0].id);
+  detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.equal(detail.reviewComments.length, 1);
+  assert.equal(detail.reviewComments[0].body, '这一行请再解释一下。');
+  const invalid = await api('POST', `/api/tasks/${task.id}/review-comments`, {
+    ...firstAnchor,
+    line: firstAnchor.line + 99_999,
+    body: '不存在的行。',
+  }, 400);
+  assert.match(invalid.error, /不在当前交付的差异里/);
+  await api('DELETE', `/api/review-comments/${comment.id}`);
+  assert.equal((await api('GET', `/api/tasks/${task.id}`)).reviewComments.length, 0);
+  await api('POST', `/api/tasks/${task.id}/review-comments`, { ...firstAnchor, body: '请把这段写清楚。' }, 201);
+
+  await api('POST', `/api/tasks/${task.id}/feedback`, { message: '请按行内意见调整。' }, 202);
+  detail = await waitFor('行内意见测试第二轮待验收', async () => {
+    const current = await api('GET', `/api/tasks/${task.id}`);
+    return current.task.status === 'awaiting_review' && current.runs.length === 2 ? current : null;
+  });
+  assert.deepEqual(detail.reviewComments, []);
+  const secondAnchor = parseUnifiedDiff(detail.diff.diff).map(diffLineAnchor).find(Boolean);
+  assert.ok(secondAnchor);
+  const secondComment = await api('POST', `/api/tasks/${task.id}/review-comments`, { ...secondAnchor, body: '第二轮可以了。' }, 201);
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+  detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.equal(detail.reviewComments.length, 1);
+  assert.equal(detail.reviewComments[0].id, secondComment.id);
+  const blockedDelete = await api('DELETE', `/api/review-comments/${secondComment.id}`, undefined, 409);
+  assert.match(blockedDelete.error, /待验收/);
+  const blockedAdd = await api('POST', `/api/tasks/${task.id}/review-comments`, { ...secondAnchor, body: '不能再写了。' }, 409);
+  assert.match(blockedAdd.error, /待验收/);
 });

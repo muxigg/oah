@@ -19,6 +19,7 @@ import {
   listRunEvents,
   listTaskSummaries,
   mapAgent,
+  mapReviewComment,
   mapRun,
   mapTask,
   nextTaskCode,
@@ -45,6 +46,7 @@ import {
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
+import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
 import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
 import type {
@@ -892,7 +894,11 @@ app.get('/api/tasks/:id', (req, res) => {
   const runRows = db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY seq ASC').all(task.id) as any[];
   const runs = runRows.map((r) => ({ ...mapRun(r), events: listRunEvents(db, r.id) }));
   const diff = getTaskDiff(task, 240_000, project.repoPath);
-  const detail: TaskDetail = { task, agent, role, runs, diff, project };
+  const latestRunId = runs.length ? runs[runs.length - 1].id : null;
+  const reviewComments = latestRunId
+    ? (db.prepare('SELECT * FROM review_comments WHERE task_id = ? AND run_id = ? ORDER BY created_at ASC').all(task.id, latestRunId) as any[]).map(mapReviewComment)
+    : [];
+  const detail: TaskDetail = { task, agent, role, runs, diff, project, reviewComments };
   res.json(detail);
 });
 
@@ -912,6 +918,47 @@ app.patch('/api/tasks/:id/acceptance-checks', (req, res) => {
   db.prepare('UPDATE tasks SET acceptance_checks = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(checked), nowIso(), task.id);
   broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
   res.json(getTask(db, task.id));
+});
+
+const reviewCommentSchema = z.object({
+  filePath: z.string().trim().min(1).max(1200),
+  side: z.enum(['new', 'old']),
+  line: z.number().int().min(1).max(5_000_000),
+  body: z.string().trim().min(1, '请写下对这一行的修改意见').max(2000, '行内意见不要超过 2000 个字'),
+});
+
+app.post('/api/tasks/:id/review-comments', (req, res) => {
+  const task = requireTask(req.params.id);
+  if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它，再写行内意见。');
+  if (task.status !== 'awaiting_review') throw new HttpError(409, '只有在待验收的任务上才能写行内意见。');
+  const body = parse(reviewCommentSchema, req.body);
+  const latestRun = db.prepare('SELECT id FROM runs WHERE task_id = ? ORDER BY seq DESC LIMIT 1').get(task.id) as { id: string } | undefined;
+  if (!latestRun) throw new HttpError(409, '这项任务还没有交付记录，不能在差异上写意见。');
+  const project = requireProject(task.projectId);
+  const diff = getTaskDiff(task, 240_000, project.repoPath);
+  const anchorExists = parseUnifiedDiff(diff.diff).some((line) => {
+    const anchor = diffLineAnchor(line);
+    return Boolean(anchor && anchor.filePath === body.filePath && anchor.side === body.side && anchor.line === body.line);
+  });
+  if (!anchorExists) throw new HttpError(400, '这一行不在当前交付的差异里，可能已经被修改；请刷新后再试。');
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.prepare(
+    'INSERT INTO review_comments (id, task_id, run_id, file_path, side, line, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, task.id, latestRun.id, body.filePath, body.side, body.line, body.body, stamp);
+  broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
+  res.status(201).json(mapReviewComment(db.prepare('SELECT * FROM review_comments WHERE id = ?').get(id)));
+});
+
+app.delete('/api/review-comments/:id', (req, res) => {
+  const comment = db.prepare('SELECT * FROM review_comments WHERE id = ?').get(req.params.id) as any;
+  if (!comment) throw new HttpError(404, '这条行内意见已经不存在了。');
+  const task = requireTask(comment.task_id);
+  if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，不能删除行内意见。');
+  if (task.status !== 'awaiting_review') throw new HttpError(409, '只有在待验收的任务上才能删除行内意见。');
+  db.prepare('DELETE FROM review_comments WHERE id = ?').run(comment.id);
+  broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
+  res.json({ ok: true });
 });
 
 app.patch('/api/tasks/:id', (req, res) => {

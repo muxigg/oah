@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -31,9 +31,10 @@ import {
   Terminal,
   Wrench,
 } from 'lucide-react';
-import type { Agent, Project, Role, Run, RunEvent, Task, TaskDetail, TaskDiff, TaskSummary } from '../../shared/types';
+import type { Agent, Project, ReviewComment, Role, Run, RunEvent, Task, TaskDetail, TaskDiff, TaskSummary } from '../../shared/types';
 import { SPECIES } from '../../shared/species';
 import { acceptanceItems } from '../../shared/checklist';
+import { diffLineAnchor, parseUnifiedDiff, type DiffLineAnchor } from '../../shared/diff-view';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useProjectBundle, useTaskDetail } from '../data';
 import { useUi } from '../ui-context';
@@ -75,30 +76,180 @@ const FILE_STATUS: Record<string, { label: string; short: string }> = {
   changed: { label: '改动', short: 'M' },
 };
 
-function DiffCode({ patch }: { patch: string }) {
-  const lines = patch.split('\n');
+interface ReviewCommentInput {
+  filePath: string;
+  side: 'new' | 'old';
+  line: number;
+  body: string;
+}
+
+function sameAnchor(a: DiffLineAnchor | null, b: DiffLineAnchor | null): boolean {
+  return Boolean(a && b && a.filePath === b.filePath && a.side === b.side && a.line === b.line);
+}
+
+function DiffCode({
+  patch,
+  comments,
+  canComment,
+  busy,
+  onAddComment,
+  onDeleteComment,
+}: {
+  patch: string;
+  comments: ReviewComment[];
+  canComment: boolean;
+  busy: boolean;
+  onAddComment: (input: ReviewCommentInput) => Promise<boolean>;
+  onDeleteComment: (id: string) => Promise<boolean>;
+}) {
+  const lines = useMemo(() => parseUnifiedDiff(patch), [patch]);
+  const [draftAnchor, setDraftAnchor] = useState<DiffLineAnchor | null>(null);
+  const [draftText, setDraftText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setDraftAnchor(null);
+    setDraftText('');
+    setSubmitting(false);
+  }, [patch, canComment]);
+
+  async function submitDraft() {
+    if (!draftAnchor || !draftText.trim() || busy || submitting) return;
+    setSubmitting(true);
+    const ok = await onAddComment({ ...draftAnchor, body: draftText.trim() });
+    setSubmitting(false);
+    if (ok) {
+      setDraftAnchor(null);
+      setDraftText('');
+    }
+  }
+
   return (
-    <pre className="diff-code" tabIndex={0} aria-label="代码差异">
-      <code>
-        {lines.map((line, index) => {
-          let cls = 'diff-line';
-          if (line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('--- ') || line.startsWith('+++ ')) {
-            cls += ' diff-file-line';
-          } else if (line.startsWith('@@')) cls += ' diff-hunk-line';
-          else if (line.startsWith('+')) cls += ' diff-add-line';
-          else if (line.startsWith('-')) cls += ' diff-del-line';
-          return (
-            <span className={cls} key={index}>
-              {line || ' '}
-            </span>
-          );
-        })}
-      </code>
-    </pre>
+    <div className="diff-code" role="region" aria-label="代码差异" tabIndex={0}>
+      {lines.map((line, index) => {
+        const anchor = diffLineAnchor(line);
+        const anchorComments = anchor
+          ? comments.filter((comment) => comment.filePath === anchor.filePath && comment.side === anchor.side && comment.line === anchor.line)
+          : [];
+        const draftHere = sameAnchor(draftAnchor, anchor);
+        let extra = '';
+        if (line.kind === 'hunk') extra = ' diff-hunk-line';
+        else if (line.kind === 'add') extra = ' diff-add-line';
+        else if (line.kind === 'del') extra = ' diff-del-line';
+        else if (line.kind === 'meta' && /^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode|similarity |rename )/.test(line.text)) {
+          extra = ' diff-file-line';
+        }
+        return (
+          <div className="diff-line-group" key={index}>
+            <div className={`diff-line${extra}${anchor ? ' diff-line-reviewable' : ''}`}>
+              <span className="diff-line-number" aria-hidden="true">{anchor?.line ?? ''}</span>
+              <code className="diff-line-text">{line.text || ' '}</code>
+              {anchor && canComment ? (
+                <button
+                  type="button"
+                  className="diff-line-add"
+                  aria-label={`为 ${anchor.filePath} 第 ${anchor.line} 行写意见`}
+                  aria-expanded={draftHere}
+                  disabled={busy || submitting}
+                  onClick={() => {
+                    if (draftHere) {
+                      setDraftAnchor(null);
+                      setDraftText('');
+                    } else {
+                      setDraftAnchor(anchor);
+                      setDraftText('');
+                    }
+                  }}
+                >
+                  ＋
+                </button>
+              ) : null}
+            </div>
+            {anchorComments.length > 0 ? (
+              <div className="diff-line-comments">
+                {anchorComments.map((comment) => (
+                  <div className="diff-comment-item" key={comment.id}>
+                    <div className="diff-comment-copy">
+                      <span className="diff-comment-mark">行内意见</span>
+                      <p>{comment.body}</p>
+                    </div>
+                    {canComment ? (
+                      <button
+                        type="button"
+                        className="text-button diff-comment-delete"
+                        disabled={busy || submitting}
+                        onClick={() => void onDeleteComment(comment.id)}
+                      >
+                        删除
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {draftHere && draftAnchor ? (
+              <form
+                className="diff-comment-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitDraft();
+                }}
+              >
+                <span className="diff-comment-target">{draftAnchor.filePath}:{draftAnchor.line}</span>
+                <textarea
+                  className="field-textarea diff-comment-textarea"
+                  value={draftText}
+                  onChange={(event) => setDraftText(event.target.value)}
+                  placeholder="对这一行写点修改意见…"
+                  rows={2}
+                  autoFocus
+                  maxLength={2000}
+                  disabled={busy || submitting}
+                />
+                <div className="diff-comment-actions">
+                  <button
+                    type="button"
+                    className="btn btn-quiet"
+                    disabled={busy || submitting}
+                    onClick={() => {
+                      setDraftAnchor(null);
+                      setDraftText('');
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={!draftText.trim() || busy || submitting}>
+                    {submitting ? '正在添加…' : '添加行内意见'}
+                  </button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
-function DiffPanel({ task, diff }: { task: Task; diff: TaskDiff }) {
+function DiffPanel({
+  task,
+  diff,
+  reviewComments,
+  canComment,
+  busy,
+  onAddComment,
+  onDeleteComment,
+  onDraftComments,
+}: {
+  task: Task;
+  diff: TaskDiff;
+  reviewComments: ReviewComment[];
+  canComment: boolean;
+  busy: boolean;
+  onAddComment: (input: ReviewCommentInput) => Promise<boolean>;
+  onDeleteComment: (id: string) => Promise<boolean>;
+  onDraftComments: () => void;
+}) {
   return (
     <section className="paper-sheet diff-panel">
       <div className="panel-heading">
@@ -156,8 +307,28 @@ function DiffPanel({ task, diff }: { task: Task; diff: TaskDiff }) {
         {!task.archivedAt && task.status === 'awaiting_review' ? ' · 验收通过后会一起合入主分支' : ''}
             </div>
           ) : null}
+          {reviewComments.length > 0 || canComment ? (
+            <div className="diff-review-strip">
+              <span>
+                <MessageSquareText size={14} />
+                {reviewComments.length > 0
+                  ? `${reviewComments.length} 条行内意见`
+                  : '点击差异行右侧的 ＋，可以对这一行写修改意见。'}
+              </span>
+              {reviewComments.length > 0 && canComment ? (
+                <button type="button" className="text-button" onClick={onDraftComments}>把行内意见写进修改意见</button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="diff-scroll">
-            <DiffCode patch={diff.diff} />
+            <DiffCode
+              patch={diff.diff}
+              comments={reviewComments}
+              canComment={canComment}
+              busy={busy}
+              onAddComment={onAddComment}
+              onDeleteComment={onDeleteComment}
+            />
           </div>
           {diff.truncated ? <p className="diff-truncated">差异比较长，这里只展示了开头的一部分。完整内容可以在任务工作区里查看。</p> : null}
         </>
@@ -473,17 +644,19 @@ export default function TaskDetailPage() {
     await queryClient.invalidateQueries();
   }
 
-  async function act(key: string, fn: () => Promise<unknown>, success?: string) {
+  async function act(key: string, fn: () => Promise<unknown>, success?: string): Promise<boolean> {
     setBusy(key);
     setActionError(null);
     try {
       await fn();
       await refresh();
       if (success) toast(success, 'success');
+      return true;
     } catch (error) {
       const message = errorMessage(error);
       setActionError(message);
       toast(message, 'error');
+      return false;
     } finally {
       setBusy(null);
     }
@@ -511,7 +684,7 @@ export default function TaskDetailPage() {
     );
   }
 
-  const { task, agent, role, runs, diff, project } = detail;
+  const { task, agent, role, runs, diff, project, reviewComments } = detail;
   const activeTasks: TaskSummary[] = bundleQuery.data?.tasks ?? [];
   const archivedTasks: TaskSummary[] = bundleQuery.data?.archivedTasks ?? [];
   const allTasks: TaskSummary[] = [...activeTasks, ...archivedTasks];
@@ -620,6 +793,26 @@ export default function TaskDetailPage() {
 
   function draftFeedbackFromUnchecked() {
     const additions = uncheckedCriteria.map((item) => `- 尚未满足：${item.text}`);
+    if (additions.length === 0) return;
+    setFeedback((current) => {
+      const missing = additions.filter((line) => !current.includes(line));
+      return [current.trim(), ...missing].filter(Boolean).join('\n');
+    });
+    setFeedbackOpen(true);
+  }
+
+  async function addReviewComment(input: ReviewCommentInput) {
+    return act('review-comment', () => api('POST', `/api/tasks/${task.id}/review-comments`, input));
+  }
+
+  async function deleteReviewComment(id: string) {
+    return act('review-comment', () => api('DELETE', `/api/review-comments/${id}`));
+  }
+
+  function draftInlineComments() {
+    const additions = reviewComments.map(
+      (comment) => `- 行内意见 ${comment.filePath}:${comment.line}（${comment.side === 'old' ? '旧行' : '新行'}）：${comment.body}`,
+    );
     if (additions.length === 0) return;
     setFeedback((current) => {
       const missing = additions.filter((line) => !current.includes(line));
@@ -948,7 +1141,16 @@ export default function TaskDetailPage() {
         </div>
 
         <aside className="task-aside">
-          <DiffPanel task={task} diff={diff} />
+        <DiffPanel
+          task={task}
+          diff={diff}
+          reviewComments={reviewComments}
+          canComment={!isArchived && task.status === 'awaiting_review'}
+          busy={busy !== null}
+          onAddComment={addReviewComment}
+          onDeleteComment={deleteReviewComment}
+          onDraftComments={draftInlineComments}
+        />
           <WorkspaceCard task={task} project={project} />
           {!isArchived && task.status === 'awaiting_review' ? (
             <div className="aside-review-cue">

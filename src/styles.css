@@ -8623,3 +8623,180 @@ svg {
   background: rgba(247, 236, 211, 0.55);
   font-size: 10.5px;
 }
+
+/* ------------------------------- inline review ------------------------------ */
+
+.diff-code .diff-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: max-content;
+  padding: 0 8px 0 10px;
+  white-space: pre;
+}
+
+.diff-line-group {
+  min-width: max-content;
+}
+
+.diff-line-number {
+  flex: none;
+  width: 32px;
+  padding-right: 5px;
+  color: #7f9788;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+
+.diff-code .diff-line-text {
+  flex: 1;
+  white-space: pre;
+}
+
+.diff-line-add {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: #e6dcc5;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.4;
+  cursor: pointer;
+}
+
+.diff-line:hover .diff-line-add,
+.diff-line-add:hover,
+.diff-line-add:focus-visible {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 1;
+}
+
+.diff-line-add:disabled {
+  cursor: wait;
+  opacity: 0.25;
+}
+
+.diff-review-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.diff-review-strip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diff-review-strip .text-button {
+  font-size: 10.5px;
+}
+
+.diff-line-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 340px;
+  max-width: 580px;
+  margin: 3px 10px 8px 42px;
+  padding: 9px 11px;
+  color: #e7e0cf;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 8px;
+  background: rgba(9, 21, 16, 0.3);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: normal;
+}
+
+.diff-comment-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.diff-comment-copy {
+  min-width: 0;
+}
+
+.diff-comment-mark {
+  display: block;
+  color: #cfb881;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.diff-comment-copy p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-comment-delete {
+  flex: none;
+  color: #f0c4b4;
+  font-size: 10px;
+}
+
+.diff-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 360px;
+  max-width: 600px;
+  margin: 4px 10px 10px 42px;
+  padding: 10px 11px;
+  color: #eadfcb;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: #25382e;
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+
+.diff-comment-target {
+  overflow-wrap: anywhere;
+  color: #c7b48d;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.diff-comment-textarea {
+  width: 100%;
+  min-height: 52px;
+  color: #f2ead8;
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(10, 20, 15, 0.35);
+  font-size: 11px;
+}
+
+.diff-comment-textarea::placeholder {
+  color: #a9b5a9;
+}
+
+.diff-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.diff-comment-actions .btn {
+  padding: 5px 9px;
+  font-size: 10.5px;
+}

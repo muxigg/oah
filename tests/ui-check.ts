@@ -167,9 +167,25 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     });
     await page.getByRole('button', { name: /把未勾选的 1 项写进修改意见/ }).waitFor();
 
+    log('Add an inline review comment on a delivered diff line');
+    await page.locator('.diff-line-add').first().click();
+    await page.locator('.diff-comment-textarea').fill('这一行的说明请再清楚一点。');
+    await page.getByRole('button', { name: '添加行内意见' }).click();
+    await waitFor('inline review comment persisted', async () => {
+      const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+      return current.reviewComments.length === 1 && current.reviewComments[0].body === '这一行的说明请再清楚一点。';
+    });
+    await page.locator('.diff-comment-item').getByText('这一行的说明请再清楚一点。').waitFor();
+    await page.screenshot({ path: path.join(outDir, 'ui-inline-comments.png'), fullPage: true });
+
     log('Return the task with feedback; a second round runs and finishes');
     await page.getByRole('button', { name: '退回修改' }).click();
     await page.locator('.feedback-textarea').fill('请把说明再写详细一点。');
+    await page.getByRole('button', { name: '把行内意见写进修改意见' }).click();
+    await waitFor('inline review comment drafted into feedback', async () => {
+      const value = await page.locator('.feedback-textarea').inputValue();
+      return value.includes('行内意见 docs/crew-notes/T-001.md:') && value.includes('这一行的说明请再清楚一点。');
+    });
     await page.getByRole('button', { name: /把未勾选的 1 项写进修改意见/ }).click();
     await waitFor('unchecked acceptance drafted into feedback', async () => {
       const value = await page.locator('.feedback-textarea').inputValue();
@@ -187,17 +203,27 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.match(await page.locator('.run-card').first().innerText(), /第 02 轮/);
     const afterFeedback = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
     assert.deepEqual(afterFeedback.task.acceptanceChecks, []);
+    assert.deepEqual(afterFeedback.reviewComments, []);
     const secondCheck = page.getByRole('checkbox', { name: /在 docs\/crew-notes\/T-001.md 留下一份交付记录/ });
     await secondCheck.click();
     await waitFor('second-round acceptance check persisted', async () => {
       const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
       return current.task.acceptanceChecks.length === 1 && current.task.acceptanceChecks[0] === 0;
     });
+    await page.locator('.diff-line-add').first().click();
+    await page.locator('.diff-comment-textarea').fill('第二轮确认：可以合入。');
+    await page.getByRole('button', { name: '添加行内意见' }).click();
+    await waitFor('second-round inline review comment persisted', async () => {
+      const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+      return current.reviewComments.length === 1 && current.reviewComments[0].body === '第二轮确认：可以合入。';
+    });
 
     log('Approve & merge; confirm task is done and the file reached main');
     await page.getByRole('button', { name: '验收通过并合并' }).click();
     await page.locator('.task-done-stamp').waitFor({ timeout: 15_000 });
     await page.locator('.acceptance-readonly li.is-checked').waitFor();
+    await page.locator('.diff-comment-item').getByText('第二轮确认：可以合入。').waitFor();
+    assert.equal(await page.locator('.diff-line-add').count(), 0);
     const taskAfter = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
     assert.equal(taskAfter.task.status, 'done');
     assert.ok(taskAfter.task.mergeCommit);

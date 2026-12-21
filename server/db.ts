@@ -9,6 +9,7 @@ import type {
   Priority,
   Project,
   ProjectSummary,
+  ReviewComment,
   Role,
   Run,
   RunEvent,
@@ -135,6 +136,17 @@ export function openDatabase(dir: string): DB {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS review_comments (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      file_path TEXT NOT NULL,
+      side TEXT NOT NULL CHECK(side IN ('new','old')),
+      line INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS activity (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -152,6 +164,7 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_runs_agent ON runs(agent_id);
     CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id);
     CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
+    CREATE INDEX IF NOT EXISTS idx_review_comments_task_run ON review_comments(task_id, run_id);
     CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id);
   `);
   const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
@@ -343,6 +356,19 @@ export function mapRun(r: any): Run {
     createdAt: r.created_at,
     startedAt: r.started_at ?? null,
     endedAt: r.ended_at ?? null,
+  };
+}
+
+export function mapReviewComment(r: any): ReviewComment {
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    runId: r.run_id,
+    filePath: r.file_path,
+    side: r.side === 'old' ? 'old' : 'new',
+    line: Number(r.line),
+    body: r.body,
+    createdAt: r.created_at,
   };
 }
 
