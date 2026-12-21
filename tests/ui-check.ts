@@ -529,6 +529,22 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('button', { name: /重新检查/ }).waitFor({ timeout: 15_000 });
     assert.match(await page.locator('.diagnostics-summary').innerText(), /正常|留意|处理/);
 
+    log('Four-season themes switch, persist across reload, and offer a readable night palette');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'spring');
+    await page.getByRole('button', { name: '秋季主题' }).click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'autumn');
+    await page.screenshot({ path: path.join(outDir, 'ui-theme-autumn.png'), fullPage: true });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.theme-switcher').waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'autumn');
+    await page.getByRole('button', { name: '夜季主题' }).click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'night');
+    const nightBackground = await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.match(nightBackground, /rgb\(17, 24, 20\)|rgb\(17, 24, 20, 1\)/);
+    await page.screenshot({ path: path.join(outDir, 'ui-theme-night.png'), fullPage: true });
+    await page.getByRole('button', { name: '春季主题' }).click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'spring');
+
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');
   } catch (error) {

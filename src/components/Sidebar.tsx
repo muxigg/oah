@@ -4,6 +4,7 @@ import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
 import { NotificationToggle } from './NotificationToggle';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import { OPEN_COMMAND_PALETTE_EVENT } from './CommandPalette';
 
 const NAV = [
@@ -151,6 +152,7 @@ export function Sidebar() {
         </div>
 
         <div className="sidebar-foot">
+          <ThemeSwitcher />
           <NotificationToggle />
           <div className="local-status">
             <span className="local-pulse" />

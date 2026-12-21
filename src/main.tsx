@@ -9,6 +9,9 @@ import '@fontsource/fraunces/latin-600.css';
 import '@fontsource/fraunces/latin-400-italic.css';
 import './styles.css';
 import App from './App';
+import { initTheme } from './theme';
+
+initTheme();
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -1,0 +1,348 @@
+/* Four seasons + night. Loaded last so palette tokens and night surfaces win. */
+
+:root[data-theme="summer"] {
+  --ink: #173127;
+  --ink-2: #2e4b3b;
+  --ink-3: #456150;
+  --muted: #5e7968;
+  --muted-2: #829680;
+  --paper: #f3efd8;
+  --paper-2: #faf6e4;
+  --paper-3: #ebe5c8;
+  --paper-deep: #e0d8b4;
+  --cream: #fffbed;
+  --forest: #123329;
+  --forest-2: #1d4535;
+  --forest-3: #2f5e46;
+  --moss: #41775a;
+  --moss-light: #86ad83;
+  --gold: #d4a43e;
+  --amber: #a67a28;
+  --rust: #b35337;
+  --blue: #397486;
+  --line: rgba(25, 55, 38, 0.15);
+  --line-strong: rgba(25, 55, 38, 0.25);
+  --line-soft: rgba(25, 55, 38, 0.09);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.62) inset, 0 22px 44px -38px rgba(28, 58, 38, 0.45);
+}
+
+:root[data-theme="autumn"] {
+  --ink: #30251d;
+  --ink-2: #49372b;
+  --ink-3: #5f4939;
+  --muted: #806957;
+  --muted-2: #9b8875;
+  --paper: #f1e4d1;
+  --paper-2: #f8eddd;
+  --paper-3: #ead8c1;
+  --paper-deep: #ddc6a8;
+  --cream: #fff6e8;
+  --forest: #2b201a;
+  --forest-2: #3b2c21;
+  --forest-3: #523b2b;
+  --moss: #7c5635;
+  --moss-light: #ae8c64;
+  --gold: #ce8f39;
+  --amber: #a46524;
+  --rust: #b04c32;
+  --blue: #567083;
+  --line: rgba(67, 46, 28, 0.15);
+  --line-strong: rgba(67, 46, 28, 0.25);
+  --line-soft: rgba(67, 46, 28, 0.09);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.58) inset, 0 22px 44px -38px rgba(67, 42, 23, 0.45);
+}
+
+:root[data-theme="winter"] {
+  --ink: #1d2c35;
+  --ink-2: #334550;
+  --ink-3: #4a5e69;
+  --muted: #687c87;
+  --muted-2: #8b9ba3;
+  --paper: #edf1f1;
+  --paper-2: #f6f8f7;
+  --paper-3: #e0e8e9;
+  --paper-deep: #cfdbdf;
+  --cream: #fbfdfb;
+  --forest: #14272e;
+  --forest-2: #1f3741;
+  --forest-3: #31505b;
+  --moss: #486a77;
+  --moss-light: #89a6ad;
+  --gold: #b6a37c;
+  --amber: #8d7951;
+  --rust: #a35244;
+  --blue: #3d6480;
+  --line: rgba(34, 58, 72, 0.15);
+  --line-strong: rgba(34, 58, 72, 0.25);
+  --line-soft: rgba(34, 58, 72, 0.09);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.66) inset, 0 22px 44px -38px rgba(35, 52, 64, 0.45);
+}
+
+:root[data-theme="night"] {
+  --ink: #efe4d0;
+  --ink-2: #ded1b9;
+  --ink-3: #c5b79f;
+  --muted: #a99e8c;
+  --muted-2: #8e8779;
+  --paper: #111814;
+  --paper-2: #18211b;
+  --paper-3: #202b23;
+  --paper-deep: #2b382e;
+  --cream: #f2e7d1;
+  --forest: #09100d;
+  --forest-2: #122019;
+  --forest-3: #1d3125;
+  --moss: #96b58e;
+  --moss-light: #b9d0ae;
+  --gold: #d6b573;
+  --amber: #d2a35b;
+  --rust: #df876c;
+  --blue: #8fb9cb;
+  --line: rgba(236, 222, 198, 0.14);
+  --line-strong: rgba(236, 222, 198, 0.26);
+  --line-soft: rgba(236, 222, 198, 0.07);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 44px -38px rgba(0, 0, 0, 0.8);
+  --night-surface: #1b251e;
+  --night-surface-soft: rgba(239, 228, 208, 0.055);
+  --night-green: #253c2c;
+  --night-red: #412922;
+  --night-amber: #3d3222;
+  --night-selected: #304634;
+}
+
+:root[data-theme="night"] body {
+  background: var(--paper);
+}
+
+:root[data-theme="night"] :is(
+  .paper-sheet,
+  .board-column,
+  .board-column-body,
+  .agent-card,
+  .agent-card-top,
+  .task-card,
+  .role-card,
+  .role-card:nth-child(even),
+  .role-card-art,
+  .role-card:nth-child(even) .role-card-art,
+  .modal-panel,
+  .hero-note,
+  .feedback-form,
+  .run-card,
+  .run-card-failed,
+  .diagnostics-summary,
+  .getting-started,
+  .task-card-deps,
+  .quiet-empty
+) {
+  background: var(--night-surface);
+  border-color: var(--line);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-paper);
+}
+
+:root[data-theme="night"] .agent-card-wash {
+  background: radial-gradient(circle at 78% 8%, rgba(150, 181, 142, 0.12), transparent 58%);
+}
+
+:root[data-theme="night"] .agent-card:hover {
+  background: var(--paper-3);
+}
+
+:root[data-theme="night"] :is(
+  .acceptance-check,
+  .agent-monthly-grid > div,
+  .agent-portrait-wrap,
+  .assignee-pick,
+  .assigner-option,
+  .auto-start-option,
+  .board-empty,
+  .board-filter-select,
+  .board-priority-filter,
+  .board-search,
+  .command-palette,
+  .command-search-row kbd,
+  .dependency-link,
+  .dependency-pick,
+  .diagnostics-counts span,
+  .diagnostics-verdict-mark,
+  .diff-empty,
+  .diff-file-line,
+  .empty-onboarding-steps > div,
+  .feedback-textarea,
+  .field-textarea,
+  .getting-started-steps li,
+  .getting-started-steps li.is-current,
+  .hire-role-preview,
+  .install-option,
+  .install-option-check,
+  .model-chip,
+  .modal-close,
+  .policy-option,
+  .priority-option,
+  .quiet-empty,
+  .recruit-card,
+  .role-dialog-species,
+  .role-manual-body,
+  .role-pick,
+  .runtime-capabilities span,
+  .runtime-chip,
+  .runtime-option,
+  .species-pick,
+  .task-owner,
+  .usage-budget-editor input,
+  .usage-budget-item,
+  .usage-custom-range input,
+  .usage-model-row,
+  .usage-ring-stats > div
+) {
+  background: var(--night-surface-soft);
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+
+:root[data-theme="night"] :is(
+  .assignee-pick.is-selected,
+  .command-item.is-selected,
+  .install-option.is-selected,
+  .priority-option.is-selected,
+  .species-pick.is-selected,
+  .board-priority-filter button.is-selected,
+  .dependency-pick.is-selected
+) {
+  color: var(--cream);
+  border-color: rgba(185, 208, 174, 0.32);
+  background: var(--night-selected);
+}
+
+:root[data-theme="night"] :is(
+  .diff-add-stat,
+  .diff-line-add,
+  .diff-line-add:focus-visible,
+  .file-status-changed,
+  .getting-started-mark,
+  .getting-started-steps li.is-done .getting-started-mark,
+  .run-live-note,
+  .task-working-label
+) {
+  color: #c3e0b7;
+  background: var(--night-green);
+}
+
+:root[data-theme="night"] :is(
+  .diff-del-stat,
+  .file-status-deleted,
+  .form-error,
+  .inline-alert,
+  .priority-blocked,
+  .run-error,
+  .run-feedback,
+  .task-action-error
+) {
+  color: #f0b7a1;
+  background: var(--night-red);
+  border-color: rgba(223, 135, 108, 0.26);
+}
+
+:root[data-theme="night"] :is(.priority-tag, .file-status-renamed) {
+  color: #e5c897;
+  background: var(--night-amber);
+}
+
+:root[data-theme="night"] .btn-quiet {
+  color: var(--ink-2);
+  border-color: var(--line);
+  background: rgba(236, 222, 198, 0.06);
+}
+
+:root[data-theme="night"] :is(.nav-item.is-active, .project-item.is-active) {
+  background: rgba(214, 181, 115, 0.14);
+}
+
+:root[data-theme="night"] .nav-icon {
+  background: rgba(236, 222, 198, 0.07);
+}
+
+:root[data-theme="night"] .diagnostics-summary.has-warn {
+  background: var(--night-amber);
+}
+
+:root[data-theme="night"] .diagnostics-summary.has-error {
+  background: var(--night-red);
+}
+
+:root[data-theme="night"] :is(
+  .agent-now,
+  .backup-fact-icon,
+  .backup-kind,
+  .backup-scope-note,
+  .diagnostic-card,
+  .diagnostic-card-icon,
+  .diagnostic-status,
+  .runtime-card,
+  .runtime-glyph,
+  .runtime-permission-note,
+  .runtime-status,
+  .runtimes-tip,
+  .settings-policy-note,
+  .status-pill,
+  .usage-budget-alert,
+  .usage-cost-note,
+  .usage-range,
+  .usage-stat-card,
+  .workspace-empty-note
+) {
+  color: var(--ink-2);
+  border-color: var(--line);
+  background: var(--night-surface-soft);
+}
+
+:root[data-theme="night"] .usage-ring-cell.level-0 {
+  background: #26312a;
+}
+
+:root[data-theme="night"] .usage-ring-bar-track {
+  background: rgba(236, 222, 198, 0.08);
+}
+
+.theme-switcher {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 6px 7px;
+  border: 1px solid rgba(236, 224, 200, 0.16);
+  border-radius: 9px;
+  background: rgba(255, 248, 232, 0.035);
+}
+
+.theme-switcher-label {
+  margin-right: 3px;
+  color: rgba(236, 224, 200, 0.45);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.theme-switcher button {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  color: rgba(236, 224, 200, 0.56);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.theme-switcher button:hover {
+  color: var(--cream);
+  border-color: rgba(236, 224, 200, 0.18);
+}
+
+.theme-switcher button.is-active {
+  color: #2f422e;
+  background: #dbe7c9;
+}
