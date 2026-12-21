@@ -1,4 +1,4 @@
-﻿/* ------------------------------ runtime manager ---------------------------- */
+/* ------------------------------ runtime manager ---------------------------- */
 
 .runtimes-header {
   display: flex;
@@ -17,7 +17,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 15px;
-  margin-top: 26px;
+  margin-top: 24px;
 }
 
 .runtime-card {
@@ -172,7 +172,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 18px 0 30px;
+  margin: 16px 0 0;
   padding: 13px 15px;
   color: var(--muted);
   border: 1px solid rgba(73, 87, 74, 0.13);
@@ -275,7 +275,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 26px;
+  margin-top: 24px;
 }
 
 .backup-facts > div {
@@ -324,7 +324,7 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  margin: 14px 0 18px;
+  margin: 14px 0 16px;
   padding: 12px 15px;
   color: #6e552f;
   border: 1px solid rgba(180, 125, 49, 0.22);
@@ -465,7 +465,7 @@
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  margin: 16px 0 30px;
+  margin: 16px 0 0;
   color: var(--muted);
   font-size: 10.5px;
   line-height: 1.7;
@@ -805,8 +805,7 @@
   display: flex;
   flex-direction: column;
   gap: 15px;
-  margin-top: 16px;
-  margin-bottom: 30px;
+  margin: 16px 0 0;
   padding: 24px 28px 22px;
 }
 
@@ -970,4 +969,3 @@
     grid-template-columns: 1fr;
   }
 }
-

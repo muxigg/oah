@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    Task board
    ========================================================================== */
 
@@ -32,7 +32,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 32px;
-  margin-bottom: 33px;
+  margin-bottom: 24px;
 }
 
 .board-header > div:first-child {
@@ -391,7 +391,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  margin-top: 27px;
+  margin-top: 24px;
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.7;
@@ -583,7 +583,7 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  margin: 6px 0 33px;
+  margin: 6px 0 24px;
   padding: 15px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -617,7 +617,7 @@
 .role-grid {
   display: flex;
   flex-direction: column;
-  gap: 27px;
+  gap: 24px;
 }
 
 .role-card {
@@ -939,7 +939,7 @@
   display: flex;
   align-items: center;
   gap: 17px;
-  margin-top: 31px;
+  margin-top: 24px;
   padding: 22px 2px 0;
   border-top: 1px solid var(--line);
 }
@@ -1417,4 +1417,3 @@
   color: var(--muted-2);
   font-size: 10px;
 }
-

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Search, Sprout } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Search, Sprout } from 'lucide-react';
 import type { TaskSummary } from '../../shared/types';
 import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
 import { useUi } from '../ui-context';
@@ -8,6 +9,7 @@ import { TaskCard } from '../components/TaskCard';
 import { FieldStamp } from '../components/FieldStamp';
 
 const PRIORITY_WEIGHT: Record<string, number> = { high: 0, normal: 1, low: 2 };
+const COLUMN_PREVIEW_LIMIT = 3;
 const PRIORITY_FILTERS = [
   { value: 'all', label: '全部急缓' },
   { value: 'high', label: '要紧' },
@@ -89,6 +91,7 @@ export default function TaskBoard() {
   const query = searchParams.get('q') ?? '';
   const assigneeFilter = searchParams.get('assignee') ?? 'all';
   const priorityFilter = searchParams.get('priority') ?? 'all';
+  const [expandedColumns, setExpandedColumns] = useState<Record<string, boolean>>({});
 
   if (!currentProjectId && !bootstrap.isLoading) {
     return (
@@ -209,7 +212,7 @@ export default function TaskBoard() {
       <div className="board-columns reveal reveal-delay-1">
         {COLUMNS.map((column) => {
           const Icon = column.icon;
-          const items = filteredTasks
+          const columnTasks = filteredTasks
             .filter(column.accepts)
             .sort(
               column.order ||
@@ -217,6 +220,9 @@ export default function TaskBoard() {
                   (PRIORITY_WEIGHT[a.priority] ?? 1) - (PRIORITY_WEIGHT[b.priority] ?? 1) ||
                   new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
             );
+          const expanded = Boolean(expandedColumns[column.id]);
+          const hiddenCount = Math.max(0, columnTasks.length - COLUMN_PREVIEW_LIMIT);
+          const items = expanded ? columnTasks : columnTasks.slice(0, COLUMN_PREVIEW_LIMIT);
           return (
             <section key={column.id} className={`board-column board-column-${column.id}`} aria-labelledby={`column-${column.id}`}>
               <header className="board-column-head">
@@ -226,7 +232,7 @@ export default function TaskBoard() {
                     <Icon size={17} strokeWidth={1.7} />
                   </span>
                   <h2 id={`column-${column.id}`}>{column.title}</h2>
-                  <span className="board-column-count">{items.length}</span>
+                  <span className="board-column-count">{columnTasks.length}</span>
                 </div>
                 <p>{column.caption}</p>
               </header>
@@ -244,18 +250,33 @@ export default function TaskBoard() {
                     ) : null}
                   </div>
                 ) : (
-                  items.map((task) => {
-                    const agent = assigneeOf(task);
-                    return (
-                      <TaskCard
-                        key={task.id}
-                        task={task}
-                        assignee={agent}
-                        role={roleForAgent(agent, roles) ?? undefined}
-                        allTasks={[...tasks, ...archivedTasks]}
-                      />
-                    );
-                  })
+                  <>
+                    {items.map((task) => {
+                      const agent = assigneeOf(task);
+                      return (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          assignee={agent}
+                          role={roleForAgent(agent, roles) ?? undefined}
+                          allTasks={[...tasks, ...archivedTasks]}
+                        />
+                      );
+                    })}
+                    {hiddenCount > 0 ? (
+                      <div className="board-column-more">
+                        <button
+                          type="button"
+                          className="board-column-toggle"
+                          aria-expanded={expanded}
+                          onClick={() => setExpandedColumns((current) => ({ ...current, [column.id]: !expanded }))}
+                        >
+                          {expanded ? '收起，只看最近三项' : `展开其余 ${hiddenCount} 项`}
+                          <ChevronDown size={14} className={expanded ? 'chevron-open' : ''} />
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
                 )}
               </div>
             </section>

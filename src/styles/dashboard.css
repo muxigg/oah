@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    Habitat dashboard
    ========================================================================== */
 
@@ -191,7 +191,7 @@
 .stats-ribbon {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 2px 0 52px;
+  margin: 2px 0 48px;
   padding: 19px 0 18px;
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line-strong);
@@ -323,7 +323,7 @@
 }
 
 .roster-section {
-  margin-bottom: 50px;
+  margin-bottom: 48px;
 }
 
 .roster-grid {
@@ -854,7 +854,7 @@
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  margin-top: 54px;
+  margin-top: 48px;
   padding-top: 17px;
   color: var(--muted-2);
   border-top: 1px solid var(--line);
@@ -872,4 +872,3 @@
   letter-spacing: 0.06em;
   text-transform: none;
 }
-

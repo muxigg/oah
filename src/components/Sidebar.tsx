@@ -1,11 +1,10 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Search, Settings2, TreePine } from 'lucide-react';
+import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
 import { NotificationToggle } from './NotificationToggle';
 import { ThemeSwitcher } from './ThemeSwitcher';
-import { OPEN_COMMAND_PALETTE_EVENT } from './CommandPalette';
 
 const NAV = [
   { to: '/', label: '栖息地', hint: '今日的林地', icon: Home, end: true },
@@ -13,10 +12,13 @@ const NAV = [
   { to: '/archive', label: '归档架', hint: '收好的旧任务', icon: Archive, end: false },
   { to: '/usage', label: '用量账本', hint: '轮次与耗时', icon: BarChart3, end: false },
   { to: '/runtimes', label: '运行方式', hint: '工具与连接', icon: Plug, end: false },
-  { to: '/backups', label: '备份与恢复', hint: '数据与快照', icon: DatabaseBackup, end: false },
-  { to: '/settings', label: '项目设置', hint: '测试与命令', icon: Settings2, end: false },
-  { to: '/diagnostics', label: '系统诊断', hint: '环境与检查', icon: Activity, end: false },
   { to: '/roles', label: '角色图鉴', hint: '林地岗位志', icon: BookOpen, end: false },
+];
+
+const UTILITY_NAV = [
+  { to: '/backups', label: '备份与恢复', icon: DatabaseBackup },
+  { to: '/settings', label: '项目设置', icon: Settings2 },
+  { to: '/diagnostics', label: '系统诊断', icon: Activity },
 ];
 
 function SidebarFern() {
@@ -64,15 +66,6 @@ export function Sidebar() {
           </span>
         </NavLink>
         <p className="sidebar-motto">把每位同事，放在适合它的树梢上。</p>
-        <button
-          type="button"
-          className="sidebar-search-trigger"
-          onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
-        >
-          <Search size={14} />
-          <span>搜索任务、同事…</span>
-          <kbd>Ctrl K</kbd>
-        </button>
 
         <nav className="sidebar-nav" aria-label="主导航">
           <div className="sidebar-section-label">巡林</div>
@@ -152,6 +145,19 @@ export function Sidebar() {
         </div>
 
         <div className="sidebar-foot">
+          <div className="sidebar-utility-nav" role="group" aria-label="工具与设置">
+            {UTILITY_NAV.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) => `sidebar-tool-item ${isActive ? 'is-active' : ''}`}
+                aria-label={label}
+                title={label}
+              >
+                <Icon size={16} strokeWidth={1.7} />
+              </NavLink>
+            ))}
+          </div>
           <ThemeSwitcher />
           <NotificationToggle />
           <div className="local-status">
