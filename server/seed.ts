@@ -167,12 +167,9 @@ export function seedBuiltinRoles(db: DB): void {
   }
 }
 
-/** First-run convenience: a real git repository with a tiny project to play with. */
-export function ensureDemoProject(db: DB, dir: string): void {
-  if (!seedDemoEnabled()) return;
-  if (listProjects(db).length > 0) return;
+function createDemoProject(db: DB, dir: string): string | null {
   const template = path.resolve(process.cwd(), 'examples', 'forest-notes');
-  if (!fs.existsSync(template)) return;
+  if (!fs.existsSync(template)) return null;
   const dest = path.join(dir, 'demo', 'forest-notes');
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -201,4 +198,20 @@ export function ensureDemoProject(db: DB, dir: string): void {
   if (project) {
     addActivity(db, id, 'note', '示例林地已就绪。这里有一间仓库、几位岗位空缺，还有一张干净的任务板。', { at: stamp });
   }
+  return id;
+}
+
+/** First-run convenience: a real git repository with a tiny project to play with. */
+export function ensureDemoProject(db: DB, dir: string): void {
+  if (!seedDemoEnabled()) return;
+  if (listProjects(db).length > 0) return;
+  createDemoProject(db, dir);
+}
+
+/** Create the sample on demand (for the empty-state preview), or reuse the existing one. */
+export function getOrCreateDemoProject(db: DB, dir: string): { projectId: string; created: boolean } | null {
+  const existing = listProjects(db).find((project) => project.isDemo);
+  if (existing) return { projectId: existing.id, created: false };
+  const id = createDemoProject(db, dir);
+  return id ? { projectId: id, created: true } : null;
 }

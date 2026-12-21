@@ -115,6 +115,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.goto(base, { waitUntil: 'networkidle' });
     log('Empty clearing: connect a Git repository through the dialog');
     await page.getByRole('heading', { name: /先找一块地/ }).waitFor();
+    assert.equal(await page.locator('.empty-onboarding-steps > div').count(), 3);
+    assert.match(await page.locator('.empty-habitat').innerText(), /先看看示例林地/);
+    await page.screenshot({ path: path.join(outDir, 'ui-empty-habitat.png'), fullPage: true });
     await page.getByRole('button', { name: '连接一个 Git 仓库' }).click();
     await page.getByRole('dialog').waitFor();
     await page.getByLabel('栖息地名字').fill('界面验收林地');
@@ -123,6 +126,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('heading', { name: /让好想法/ }).waitFor({ timeout: 15_000 });
     await page.locator('.hero-sub').getByText('界面验收林地').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0, 'project dialog closes');
+    await page.locator('.getting-started').waitFor();
+    assert.equal(await page.locator('.getting-started-steps > li').count(), 4);
+    assert.match(await page.locator('.getting-started').innerText(), /新手路线/);
+    await page.screenshot({ path: path.join(outDir, 'ui-onboarding.png'), fullPage: true });
 
     log('Hire a beaver using the rehearsal runtime');
     await page.getByRole('button', { name: '招募一位同事' }).first().click();
@@ -139,6 +146,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     log('Back to habitat; create a task from the dashboard');
     await page.locator('.sidebar-nav').getByRole('link', { name: /^栖息地/ }).click();
     await page.waitForURL(`${base}/`);
+    await page.locator('.getting-started-steps > li.is-done').waitFor();
+    assert.equal(await page.locator('.getting-started-steps > li.is-done').count(), 1);
     await page.getByRole('button', { name: '开启浏览器通知' }).click();
     await waitFor('browser notifications enabled', async () =>
       await page.evaluate(() => window.localStorage.getItem('woodland:browser-notifications') === '1'),

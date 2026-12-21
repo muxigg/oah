@@ -922,3 +922,19 @@ test('系统诊断汇总 Node、运行方式、数据库、备份、WSL 与磁�
     assert.ok(['ok', 'warn', 'error', 'info'].includes(check.status));
   }
 });
+
+test('空林地可以按需生成示例项目预览并复用同一份示例', async () => {
+  const first = await api('POST', '/api/demo-project', {}, 201);
+  assert.equal(first.created, true);
+  assert.ok(first.projectId);
+  const boot = await api('GET', '/api/bootstrap');
+  const demo = boot.projects.find((project: any) => project.id === first.projectId);
+  assert.equal(demo.isDemo, true);
+  assert.equal(demo.name, '林间便签');
+  const second = await api('POST', '/api/demo-project', {}, 200);
+  assert.equal(second.projectId, first.projectId);
+  assert.equal(second.created, false);
+  const bundle = await api('GET', `/api/projects/${first.projectId}`);
+  assert.equal(bundle.project.isDemo, true);
+  assert.ok(Array.isArray(bundle.tasks));
+});

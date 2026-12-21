@@ -1,18 +1,25 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   BadgeCheck,
+  CheckCircle2,
   CircleSlash2,
   ClipboardPlus,
   CloudOff,
   Feather,
   Leaf,
+  LoaderCircle,
   MessageSquareText,
   PackageCheck,
   Play,
+  Sparkles,
   Sprout,
   UserPlus,
+  X,
 } from 'lucide-react';
+import { api, errorMessage } from '../api';
 import type { Activity, Agent, Role, TaskSummary } from '../../shared/types';
 import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
 import { useUi } from '../ui-context';
@@ -43,7 +50,22 @@ function PageSkeleton() {
 }
 
 function EmptyHabitat() {
-  const { openDialog } = useUi();
+  const { openDialog, setCurrentProjectId, toast } = useUi();
+  const queryClient = useQueryClient();
+  const [demoBusy, setDemoBusy] = useState(false);
+  async function previewDemo() {
+    setDemoBusy(true);
+    try {
+      const result = await api<{ projectId: string }>('POST', '/api/demo-project', {});
+      await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      setCurrentProjectId(result.projectId);
+      toast('示例林地已经准备好。跟着第一项任务，看看同事怎样工作。', 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setDemoBusy(false);
+    }
+  }
   return (
     <div className="page empty-habitat">
       <div className="empty-habitat-art">
@@ -53,11 +75,20 @@ function EmptyHabitat() {
         <div className="eyebrow">A QUIET CLEARING</div>
         <h1>先找一块地，<br />把同事们的椅子摆好。</h1>
         <p>连接一个本机已有的 Git 仓库，或者回到示例林地看看。每位同事都会在独立的工作树里工作，不会踩到彼此的花圃。</p>
+        <div className="empty-onboarding-steps">
+          <div><span>01</span><strong>连接 Git 仓库</strong><small>选一个本机的文件夹，主分支里的内容会作为起点。</small></div>
+          <div><span>02</span><strong>招募一位同事</strong><small>从岗位图鉴里找搭档，再决定用哪种运行方式。</small></div>
+          <div><span>03</span><strong>安排任务、看交付</strong><small>同事在独立工作树里工作，验收后才会合入主分支。</small></div>
+        </div>
         <div className="button-row">
           <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'add-project' })}>
             <Sprout size={17} /> 连接一个 Git 仓库
           </button>
+          <button type="button" className="btn btn-quiet" disabled={demoBusy} onClick={() => void previewDemo()}>
+            {demoBusy ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} 先看看示例林地
+          </button>
         </div>
+        <p className="empty-demo-hint">示例林地会在本机生成一个小仓库；不需要先准备任何东西，也不会把数据传到别处。</p>
       </div>
     </div>
   );
@@ -114,6 +145,96 @@ function ActivityFeed({ items, agents, roles }: { items: Activity[]; agents: Age
         );
       })}
     </ol>
+  );
+}
+
+const ONBOARDING_DISMISSED_KEY = 'woodland:onboarding-dismissed';
+
+interface GettingStartedProps {
+  hasAgent: boolean;
+  taskCount: number;
+  hasStarted: boolean;
+  hasDone: boolean;
+  onHire: () => void;
+  onNewTask: () => void;
+}
+
+function GettingStarted({ hasAgent, taskCount, hasStarted, hasDone, onHire, onNewTask }: GettingStartedProps) {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const steps = [
+    {
+      done: hasAgent,
+      title: '招募第一位同事',
+      text: '从岗位图鉴请一位搭档来，它会带着自己的岗位、权限和工作方式。',
+      action: hasAgent ? null : { label: '去招募', onClick: onHire },
+    },
+    {
+      done: taskCount > 0,
+      title: '把第一项任务挂上任务板',
+      text: '写清想做的事和验收标准；可以指定一位同事，也可以稍后再分配。',
+      action: taskCount > 0 ? null : { label: '去安排', onClick: onNewTask },
+    },
+    {
+      done: hasStarted,
+      title: '让同事在独立工作树里开工',
+      text: '过程中可以看实时野外记录、工具动作和差异；主分支不会被打扰。',
+      action: taskCount > 0 && !hasStarted ? { label: '去任务板', to: '/tasks' } : null,
+    },
+    {
+      done: hasDone,
+      title: '验收第一份交付',
+      text: '对照验收标准看过差异与交付说明后验收通过，修改才会合进主分支。',
+      action: hasStarted && !hasDone ? { label: '去验收', to: '/tasks' } : null,
+    },
+  ];
+  if (dismissed || steps.every((step) => step.done)) return null;
+  const currentIndex = steps.findIndex((step) => !step.done);
+
+  function dismiss() {
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1');
+    } catch {
+      /* dismissal is optional */
+    }
+    setDismissed(true);
+  }
+
+  return (
+    <section className="getting-started reveal reveal-delay-1" aria-labelledby="getting-started-title">
+      <div className="getting-started-head">
+        <div>
+          <div className="eyebrow">START HERE · 新手路线</div>
+          <h2 id="getting-started-title">从第一颗种子开始</h2>
+        </div>
+        <button type="button" className="getting-started-dismiss" aria-label="关闭新手路线" onClick={dismiss}>
+          <X size={15} />
+        </button>
+      </div>
+      <ol className="getting-started-steps">
+        {steps.map((step, index) => (
+          <li key={step.title} className={`${step.done ? 'is-done' : ''} ${index === currentIndex ? 'is-current' : ''}`}>
+            <span className="getting-started-mark">
+              {step.done ? <CheckCircle2 size={18} /> : String(index + 1).padStart(2, '0')}
+            </span>
+            <div className="getting-started-copy">
+              <strong>{step.title}</strong>
+              <p>{step.text}</p>
+            </div>
+            {step.action && 'to' in step.action && step.action.to ? (
+              <Link to={step.action.to} className="getting-started-action">{step.action.label} <ArrowRight size={13} /></Link>
+            ) : step.action && 'onClick' in step.action && step.action.onClick ? (
+              <button type="button" className="getting-started-action" onClick={step.action.onClick}>{step.action.label} <ArrowRight size={13} /></button>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -221,6 +342,15 @@ export default function Dashboard() {
           <span className="stat-note">{done.length ? '落进了主分支' : '第一枚果子还没熟'}</span>
         </div>
       </section>
+
+      <GettingStarted
+        hasAgent={activeAgents.length > 0}
+        taskCount={tasks.length}
+        hasStarted={tasks.some((task) => ['in_progress', 'awaiting_review', 'done', 'blocked'].includes(task.status))}
+        hasDone={done.length > 0}
+        onHire={() => openDialog({ type: 'hire' })}
+        onNewTask={() => openDialog({ type: 'new-task' })}
+      />
 
       <section className="section roster-section reveal reveal-delay-2">
         <div className="section-head">

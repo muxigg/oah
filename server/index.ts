@@ -31,7 +31,7 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
-import { ensureDemoProject, seedBuiltinRoles } from './seed';
+import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
 import {
   backupFilePath,
@@ -201,6 +201,13 @@ app.post('/api/projects', (req, res) => {
   addActivity(db, id, 'note', `栖息地「${body.name}」已经准备好。从这里开始安排第一份工作吧。`, { at: stamp });
   broadcast('project.created', { projectId: id });
   res.status(201).json(getProject(db, id));
+});
+
+app.post('/api/demo-project', (_req, res) => {
+  const result = getOrCreateDemoProject(db, dir);
+  if (!result) throw new HttpError(404, '没有找到示例项目模板（examples/forest-notes）。');
+  broadcast('project.updated', { projectId: result.projectId });
+  res.status(result.created ? 201 : 200).json(result);
 });
 
 app.get('/api/projects/:id', (req, res) => {
