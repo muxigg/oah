@@ -286,6 +286,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByLabel('搜索跳转目标').press('Enter');
     await page.waitForURL(/\/colleagues\//);
     await page.getByRole('heading', { name: '阿试', level: 1 }).waitFor();
+    await page.locator('.agent-monthly-grid').waitFor({ timeout: 15_000 });
+    await waitFor('monthly usage refetched for colleague', async () =>
+      (await page.locator('.agent-monthly-card').innerText()).includes('100%'),
+    );
+    const monthlyCard = await page.locator('.agent-monthly-card').innerText();
+    assert.match(monthlyCard, /本月足迹/);
+    assert.match(monthlyCard, /轮运行/);
+    assert.match(monthlyCard, /100%/);
+    assert.match(monthlyCard, /最近交付/);
+    await page.screenshot({ path: path.join(outDir, 'ui-agent-monthly.png'), fullPage: true });
     await page.keyboard.press('Control+K');
     await page.locator('.command-palette').waitFor();
     await page.getByLabel('搜索跳转目标').fill('T-001');

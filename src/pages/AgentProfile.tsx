@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, CalendarDays, ChevronRight, Clock3, Pencil, Plus, ShieldCheck, Sprout, Undo2, UserMinus } from 'lucide-react';
 import { api, errorMessage } from '../api';
-import { useAgentDetail, useBootstrap, useDocumentTitle } from '../data';
+import { useAgentDetail, useBootstrap, useDocumentTitle, useUsageReport } from '../data';
 import { useUi } from '../ui-context';
 import { agentNow, speciesMeta } from '../lib/agents';
-import { formatDate, runtimeModelLabel, runtimeShort, splitLines, timeAgo } from '../lib/format';
+import { formatCost, formatDate, formatDuration, runtimeModelLabel, runtimeShort, splitLines, timeAgo } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { TaskRow } from '../components/TaskCard';
 import { Prose } from '../components/Prose';
@@ -19,6 +19,15 @@ export default function AgentProfile() {
   const { openDialog, toast } = useUi();
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState('');
+  const monthRange = useMemo(() => {
+    const now = new Date();
+    return {
+      from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
+      to: new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString(),
+      label: `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}`,
+    };
+  }, []);
+  const usageQuery = useUsageReport(detailQuery.data?.project.id ?? null, monthRange);
   useDocumentTitle(detailQuery.data ? `${detailQuery.data.agent.name} · ${detailQuery.data.role.title}` : '同事档案');
 
   if (detailQuery.isLoading) {
@@ -47,6 +56,11 @@ export default function AgentProfile() {
   const runtime = bootstrap.data?.runtimes.find((r) => r.id === agent.runtime);
   const modelLabel = runtimeModelLabel(runtime, agent.model);
   const retired = Boolean(agent.retiredAt);
+  const monthly = usageQuery.data?.byAgent.find((item) => item.agentId === agent.id);
+  const recentDeliveries = tasks
+    .filter((task) => task.status === 'done')
+    .sort((a, b) => new Date(b.completedAt || b.updatedAt).getTime() - new Date(a.completedAt || a.updatedAt).getTime())
+    .slice(0, 3);
 
   async function retireAgent() {
     const confirmed = window.confirm(
@@ -232,6 +246,49 @@ export default function AgentProfile() {
         </div>
 
         <aside className="agent-side">
+          <section className="paper-sheet agent-monthly-card">
+            <div className="panel-heading">
+              <div>
+                <div className="eyebrow">MONTHLY LEDGER · {monthRange.label}</div>
+                <h2>本月足迹</h2>
+              </div>
+              <Link to="/usage" className="text-link">用量账本 <ChevronRight size={14} /></Link>
+            </div>
+            {usageQuery.isLoading ? (
+              <p className="muted-note">正在翻本月账本…</p>
+            ) : usageQuery.isError ? (
+              <p className="muted-note">本月账本暂时没有回应。</p>
+            ) : monthly ? (
+              <>
+                <div className="agent-monthly-grid">
+                  <div><strong>{monthly.runs}</strong><span>轮运行</span></div>
+                  <div><strong>{monthly.runs ? `${Math.round(monthly.successRate * 100)}%` : '—'}</strong><span>成功率</span></div>
+                  <div><strong>{monthly.totalTokens > 0 ? monthly.totalTokens.toLocaleString('zh-CN') : '—'}</strong><span>Token</span></div>
+                  <div><strong>{monthly.costAvailableRuns > 0 ? formatCost(monthly.costUsd) : '—'}</strong><span>费用</span></div>
+                </div>
+                <p className="agent-monthly-foot">
+                  {monthly.runs
+                    ? `累计耗时 ${formatDuration(monthly.durationMs)} · ${monthly.numTurns} 个回合${monthly.failed ? ` · ${monthly.failed} 轮未成功` : ''}`
+                    : '本月还没有留下运行记录。'}
+                </p>
+              </>
+            ) : (
+              <p className="muted-note">本月还没有留下运行记录。</p>
+            )}
+            {recentDeliveries.length > 0 ? (
+              <div className="agent-monthly-deliveries">
+                <span className="agent-monthly-label">最近交付</span>
+                {recentDeliveries.map((task) => (
+                  <Link key={task.id} to={`/tasks/${task.id}`}>
+                    <span>{task.code}</span>
+                    <strong>{task.title}</strong>
+                    <small>{task.completedAt ? timeAgo(task.completedAt) : timeAgo(task.updatedAt)}</small>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </section>
+
           <section className="paper-sheet agent-card-note">
             <div className="eyebrow">HOW IT WORKS</div>
             <h2>它的工作方式</h2>
