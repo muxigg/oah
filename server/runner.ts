@@ -18,6 +18,7 @@ import { commitWorktree, ensureWorktree, mergeTask } from './git';
 import { buildRunPrompt } from './prompt';
 import { runtimeMeta, startAgentRun, type AgentRunHandle, type AgentRunOutcome } from './runtimes';
 import { maxConcurrent, port, runTimeoutMs } from './config';
+import { ensureWorktreeSandboxAcl } from './windowsAcl';
 
 export type Publish = (reason: string, payload?: Record<string, unknown>) => void;
 
@@ -166,6 +167,25 @@ export class RunManager {
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new HttpError(409, `没能准备工作区：${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    const effectiveSandbox = process.env.OAH_DSH_PERMISSION_MODE || role.sandboxMode || 'danger-full-access';
+    if (
+      process.platform === 'win32' &&
+      agent.runtime === 'dsh' &&
+      role.allowedTools.includes('shell') &&
+      effectiveSandbox !== 'danger-full-access'
+    ) {
+      const acl = ensureWorktreeSandboxAcl(task.worktreePath!, this.dataDir);
+      if (!acl.ok) {
+        throw new HttpError(500, `没能为新工作树准备 Windows 沙箱权限：${acl.message}。检查当前用户对该目录的权限后重试。`);
+      }
+      if (acl.changed) {
+        addActivity(this.db, project.id, 'task', `工作台自动为新工作树补齐了 Windows 沙箱权限（${task.code}）。`, {
+          agentId: agent.id,
+          taskId: task.id,
+        });
+      }
     }
 
     const supportsResume = Boolean(runtimeMeta(agent.runtime)?.supportsResume);
