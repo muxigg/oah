@@ -34,7 +34,9 @@ async function main() {
     throw new Error(message);
   }
   const result = payload.result;
-  console.log(`受控测试：${result.command}（${result.durationMs} ms）`);
+  const isolationLabel = result.isolation === 'wsl-temp-copy' ? 'WSL 隔离副本' : '本机工作树';
+  console.log(`受控测试（${isolationLabel}）：${result.command}（${result.durationMs} ms）`);
+  if (result.isolationNote) console.log(result.isolationNote);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (result.timedOut) {

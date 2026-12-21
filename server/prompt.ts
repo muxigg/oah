@@ -75,7 +75,7 @@ function controlledTestBlock(role: Role): string {
     '这个岗位的文件与命令运行在 DSH 的 Windows 沙箱里；直接用 shell 跑 `npm test` 可能被沙箱拒绝，报 `spawn EPERM` 并不代表测试断言失败。',
     '需要运行测试时，请在 shell 里执行：',
     `  node "${cli}"`,
-    '它会通过工作台在当前任务工作树里运行 package.json 的 test 脚本（npm test），并返回 stdout、stderr、退出码与耗时。只使用这个受控入口，不要绕过它直接跑测试或用后台进程。它会真实运行测试，失败就是失败；拿到结果后再判断是否需要修复，并把真实退出码与输出写进交付说明。',
+    '它会通过工作台运行 package.json 的 test 脚本（npm test），并返回 stdout、stderr、退出码、耗时与隔离方式：有可用 WSL 时会复制到它的临时目录里用 Linux Node 运行（真实任务工作树不会被测试修改）；没有 WSL 时退回本机工作树并明确标注。只使用这个受控入口，不要绕过它直接跑测试或用后台进程。它会真实运行测试，失败就是失败；拿到结果后再判断是否需要修复，并把真实退出码、隔离方式与输出写进交付说明。',
   ].join('\n');
 }
 

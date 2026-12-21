@@ -20,7 +20,7 @@
 - **用量账本**：按同事、模型汇总真实运行记录：运行次数、成功/失败/取消、完成率、累计耗时、累计回合；还有最近 15 轮运行。当前有费用字段的旧运行会汇总（真实演示数据里 2 条旧 Claude 记录合计 $2.90），DSH 运行目前没有精确费用和 token 数，界面会明确说明，不编造估算。
 - **大雁的受控派工**：只有「大雁（协调者）」运行时会拿到一次性协作徽章，可以在 shell 里运行 `bin/oah-agent.mjs` 查看团队、查看任务详情、批量创建**已指派且带依赖的待办任务**。它不能替护林人验收、合并，也不能直接启动其他同事；徽章在本轮结束时失效。
 - **岗位工具白名单与文件沙箱**：每个岗位可以勾选可用工具（查看文件、改文件、运行命令、受控测试、联网、委派与技能），并选择 DSH 文件沙箱（只读 / 仅工作区 / 完全权限）。DSH 启动时按岗位生成 overlay：未选工具不会注册，文件沙箱由 DSH 强制执行。内置默认：大雁只读＋读/命令；乌鸦只读＋读/联网；猫头鹰只读＋读/命令；园丁鸟、松鼠仅工作区写文件；河狸、啄木鸟、蜜蜂仅工作区＋读/写/命令/受控测试。**8 个内置岗位默认都不再使用完全权限。**
-- **受控测试执行器**：需要在工作区里运行 `npm test` 的岗位，可以通过一次性运行徽章调用工作台的固定测试入口。工作台只在当前任务的工作树里执行 `package.json` 的 `test` 脚本，返回真实 stdout / stderr、退出码与耗时；同一任务不能同时跑两轮。命令是 `node bin/oah-test.mjs`，不需要手动填令牌。
+- **受控测试执行器（WSL 临时副本隔离）**：需要在工作区里运行 `npm test` 的岗位，可以通过一次性运行徽章调用工作台的固定测试入口，只运行 `package.json` 的 `test` 脚本。Windows 上若有可用的 WSL Ubuntu 和便携 Linux Node，会先把当前任务工作树复制到 `/tmp/oah-test-*`（不含 `.git` 和 `node_modules`），用 Linux Node 运行，结束后清理；不可用时退回本机工作树并在结果里标注。返回真实 stdout / stderr、退出码、耗时与隔离方式，同一任务不能同时跑两轮。命令是 `node bin/oah-test.mjs`。
 - **真实 Agent 运行**：
   - **DeepSeek Harness（默认）**——通过全局 `dsh` 0.3 的 `headless` 模式执行，模型默认 **DeepSeek-V4.1-Flash**（模型 ID `deepseek-flash`，也可在招募时选 DeepSeek-V4-Pro）。支持 NDJSON 实时事件流、工具记录、用量状态、`--session-id` 会话续接；
   - Claude Code（备选，本机已登录时可用）——切换前的历史任务用过；按最新约定，后续测试不再用它；
@@ -42,6 +42,12 @@ npm install -g @deepseek-ai/dsh@latest
 
 > 注意：DSH 0.3.0-rc.4 的 `engines` 声明是 Node `^24.22.3 || >=26.13.1`。本机目前是 Node `24.14.0`，npm 安装时会给出 EBADENGINE 警告，但 DSH 的模型调用、工具执行、测试和会话续接都已实测通过。后续建议把 Node 升到 24.22.3+。
 
+WSL 隔离测试需要 WSL Ubuntu 和 Linux x64 的 Node 24.14.0。本机已把便携版装到 WSL 的 `~/.local/share/oah/node-v24.14.0-linux-x64`；换机器或重装时运行：
+
+```powershell
+wsl -d Ubuntu -- bash /mnt/d/AI/oah/scripts/setup-wsl-test-node.sh
+```
+
 ```powershell
 cd D:\AI\oah
 pnpm install
@@ -53,7 +59,7 @@ pnpm start
 
 首次启动会在数据目录自动准备一个示例项目「林间便签」：一个真实的小型 Git 仓库、8 张岗位卡和一块空任务板。服务只监听 `127.0.0.1`。
 
-当前工作区里已经有一份演示数据：6 位同事都使用 **DSH · `deepseek-flash`**（包括大雁青岚）；15 项任务中 14 项已验收、1 项待办。T-001 至 T-010 已经收进「归档架」，任务板仍留着比较新的 T-011 至 T-014；T-015「整理发布前检查清单（更新）」是待办，可以拿来试试任务编辑。用量账本里目前有 20 轮真实运行：19 成功、1 失败、259 个回合、累计约 31 分钟。
+当前工作区里已经有一份演示数据：6 位同事都使用 **DSH · `deepseek-flash`**（包括大雁青岚）；16 项任务中 15 项已验收、1 项待办。T-001 至 T-010 已经收进「归档架」，任务板显示 T-011、T-012、T-013、T-014、T-016 已完成，T-015「整理发布前检查清单（更新）」待办。T-016 是真实验证 WSL 隔离测试执行器的任务。用量账本里目前有 22 轮真实运行：21 成功、1 失败、274 个回合、累计约 31 分钟。
 
 ## 一次完整的工作流
 
@@ -86,6 +92,9 @@ pnpm start
 | `OAH_DSH_PROVIDER` | `deepseek-official` | DSH 的模型 provider 路由 |
 | `OAH_DSH_PERMISSION_MODE` | 未设置 | 可选的全局覆盖：设置后强制所有 DSH 运行使用该权限预设；未设置时使用每个岗位自己的文件沙箱。一般不需要设置 |
 | `OAH_DSH_APPROVAL_POLICY` | `never` | DSH 审批策略；无人值守时直接拒绝需要审批的调用 |
+| `OAH_TEST_WSL_DISABLE` | 未设置 | 设为 `1` 关闭 WSL 临时副本测试，退回本机工作树（结果中会明确标注） |
+| `OAH_TEST_WSL_DISTRO` | `Ubuntu` | 用来运行隔离测试的 WSL 发行版 |
+| `OAH_WSL_NODE_DIR` | 空（WSL 内的 `~/.local/share/oah/node-v24.14.0-linux-x64`） | 便携 Linux Node 的安装目录（WSL 内路径） |
 | `OAH_CLAUDE_PERMISSION_MODE` | `bypassPermissions` | 备选的 Claude Code 权限模式 |
 | `OAH_DEMO_DELAY_MS` | `550` | 彩排模式每一步的等待时间，测试时会调小 |
 
@@ -95,9 +104,11 @@ pnpm start
 - **不改你的主工作区**：任务只在任务工作树里发生改动，验收通过才会由工作台自动提交并合并。合并前会检查主仓库是否干净、是否在基础分支；冲突时会 `git merge --abort` 并返回可读的冲突文件列表。
 - **关于 DSH 的模型与登录**：每次 DSH 运行都会在 `data/runs/` 生成一个单次 overlay（通过 `--patch` 传入），把 `agent-default-model` 设为 `provider: deepseek-official` + `model: deepseek-flash`（或该同事选的 `deepseek-v4-pro`），并在 headless profile 里重新启用已保存的 DSH 账号认证。不会改动全局的 `cordis.patch.yml`，也不复制密钥。headless profile 默认关闭的 credentials/authorization/deepseek-account 三行只在这次调用里打开。每轮 `sessionId` 会保存；反馈轮使用 `--session-id` 续接，上下文不丢。
 - **关于岗位权限（仅 DSH 强制执行）**：每个 DSH run 的 overlay 会按岗位白名单配置 `tool-fs` 的 `read/readImage/write/edit/applyPatch` 开关，并禁用未选工具对应的插件（`tool-pwsh`、`tool-web`、`tool-subagent*`、`tool-workflow`、`tool-skill` 等）；`--permission-mode` 使用岗位的 `sandboxMode`（未设置 `OAH_DSH_PERMISSION_MODE` 时），审批策略仍是 `never`。**这比“工作树隔离”多了真正的工具与文件边界，但不是完整系统沙箱**：它只管文件系统，不限制网络、进程可见性或读取；完全权限的 Agent 仍可能访问工作区外的文件。备选 Claude 仍用 `bypassPermissions`，不受岗位白名单约束；Codex 也存在但未实测。
-- **Windows 沙箱的实测边界**：本机 DSH 0.3.0-rc.4 的 `read-only` / `workspace-write` 使用 Windows ACL 沙箱。只读模式已实测拒绝 shell 写入（T-013）；`workspace-write` 下直接运行 `npm test` 会因 `node --test` 需要带管道的子进程而报 `spawn EPERM`。因此开发/测试/运维岗位用「受控测试执行器」运行 `npm test`，但**这不是容器隔离**：测试代码仍以工作台当前用户权限运行，只能用于可信仓库。白名单/沙箱也只约束 DSH；Claude Code / Codex 不受此约束。
-- **受控测试执行器的限制**：只允许运行当前任务工作树的 `package.json` 的 `test` 脚本（`npm test`），不提供任意命令执行；令牌只在本轮运行内存中有效；同一任务同时只允许一轮测试，180 秒超时。它减少的是 DSH 工具面，不是把测试代码放进系统级沙箱。
+- **Windows 沙箱的实测边界**：本机 DSH 0.3.0-rc.4 的 `read-only` / `workspace-write` 使用 Windows ACL 沙箱。只读模式已实测拒绝 shell 写入（T-013）；`workspace-write` 下直接运行 `npm test` 会因 `node --test` 需要带管道的子进程而报 `spawn EPERM`。因此开发/测试/运维岗位用「受控测试执行器」运行 `npm test`。白名单/沙箱只约束 DSH；Claude Code / Codex 不受此约束。
+- **WSL 临时副本隔离**：可用时，测试执行器把当前任务工作树用 tar 复制到 WSL 的 `/tmp/oah-test-*`（不带 `.git` 和 `node_modules`），用 Linux Node 运行，结束后删除；输出会标注「WSL 隔离副本」，真实任务工作树不会被测试改脏。这解决了 Windows 沙箱的 `spawn EPERM` 和测试污染工作树的问题，但**不是强安全边界**：WSL 里仍能访问 `/mnt` 和网络，只应用于可信仓库；需要 `node_modules` 或原生依赖的项目目前不适用。WSL 不可用、Node 缺失或被 `OAH_TEST_WSL_DISABLE=1` 关闭时会退回本机工作树运行，并在 stdout 前的隔离标签/stderr 中明确标注。
+- **受控测试执行器的限制**：只允许运行 `package.json` 的 `test` 脚本（`npm test`），不提供任意命令执行；令牌只在本轮运行内存中有效；同一任务同时只允许一轮测试，180 秒超时；WSL 副本内也有 165 秒超时。它减少的是 DSH 工具面，并不把测试代码放进受网络与文件系统完全隔离的容器。
 - **Windows ACL 修复记录**：首次实测 `workspace-write` 时，示例仓库报 `SetNamedSecurityInfoW Win32 5`；后来新任务 worktree 也复现同样问题。已用 DSH 的 `diagnose-windows-sandbox-acl` 脚本为示例仓库、对应 worktree 和 worktree 父目录补上当前用户缺少的 `WRITE_OWNER` 控制项并逐一验证。备份、报告与恢复脚本在 `data/acl-repair/`；文件内容与所有者未变。T-014 还观察到：shell 的工作区写权限只在工作树根目录显式授予，写 `docs/verification/` 子目录可能被拒；DSH 的文件工具仍可在沙箱边界内写文件。
+- **新建 worktree 的 ACL**：给父目录加权限后，新 worktree 仍可能再次缺少 `WRITE_OWNER`（T-014、T-016 复现），需要对新目录运行同一诊断脚本修复后再派发受限沙箱任务。`data/acl-repair/` 保留了每次的备份、报告与恢复脚本；这只是本机 Windows 的权限兼容处理，不是项目数据的一部分（`data/` 已被 Git 忽略）。
 - **DSH 版本**：PATH 里原来的全局 `dsh` 是 `0.1.1-rc.2`，没有 `--json` / `--session-id`，已直接升级到 `0.3.0-rc.4`；应用会探测版本能力，旧版会显示「需要升级 DSH」而不是悄悄失败。`dsh --version` 现在是 `0.3.0-rc.4`，项目里不再保留第二份本地 DSH 依赖。
 - **协调者的接入方式**：工作台只在“大雁 + 岗位白名单包含 `shell`”的运行时注入 `OAH_CONTROL_URL` 与一次性 `OAH_AGENT_BADGE`，写入内存中的运行期令牌表；运行结束（含失败/取消）即删除。DSH 的 shell 子进程会按 `/KEY|PASSWORD|SECRET|TOKEN/i` 清洗环境变量，所以徽章变量故意叫 `BADGE`；`bin/oah-agent.mjs` 用它调用仅限本机的 `/api/agent-tools/*`。工具只开放查看上下文和新建待办任务，任务数每批最多 8 项，key/依赖会校验重名与循环。
 - **Codex**：适配器已写好（`codex exec --json --full-auto`），但本次机器上 Codex 未登录，未做真实运行验证；未登录时它会显示为灰色选项，不会阻止你使用其他运行方式。
@@ -107,7 +118,7 @@ pnpm start
 ## 验证
 
 ```powershell
-pnpm test          # 后端接口与运行器集成测试（12 组）
+pnpm test          # 后端接口与运行器集成测试（13 组，含 WSL 隔离执行器）
 pnpm build         # 类型检查并构建前端
 pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 ```
@@ -124,9 +135,10 @@ pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 - **自动接力实测 · 玄夜与蓝尾（DSH Flash）**：在真实界面勾选自动接力并验收 T-002 后，T-011 自动开始；玄夜评审发现设计说明有 2 个必须修的文档问题（`notes.json` 损坏时无命令/未知命令的行为、验收清单遗漏）。按同样方式验收 T-011 后，T-012 自动开始，蓝尾完成 4 项修订并由护林人验收。最终设计说明有 31 条可执行验收清单；**12 项任务全部完成**。
 - **DSH 0.3.0-rc.4 · 大雁青岚 · T-013（角色权限自检）**：在“只读 + 查看文件/运行命令”的岗位策略下，真实执行 `oah-agent.mjs team` 成功；当前工具表没有 `write`；尝试用 shell `Set-Content` 写入工作区被只读沙箱拒绝；工作树没有产生文件。**已验收**。
 - **DSH 0.3.0-rc.4 · 河狸阿堤 · T-014（受控测试执行器实测）**：岗位改为「仅工作区 + 查看文件/改文件/运行命令/受控测试」。实际运行 `node bin/oah-test.mjs` 两次，均由工作台执行 `npm test` 并返回 **退出码 0、58/58 通过**；工作树根目录的 shell 写入成功、工作区外写入被拒，探测文件已清理。首次运行时新 worktree 的 Windows ACL 缺少 `WRITE_OWNER`，修复后通过原会话续接完成。**已验收**；交付了 `docs/verification/controlled-test-runner.md`。截至 T-014 的 14 项演示任务都已验收；之后新建的 T-015 是待办。
+- **DSH 0.3.0-rc.4 · 河狸阿堤 · T-016（WSL 隔离测试实测）**：真实执行 `node bin/oah-test.mjs`，输出 **`受控测试（WSL 隔离副本）：npm test（2596 ms）`**、退出码 **0**、**58/58 通过**；Linux Node 24.14.0 在 `/tmp/oah-test-*` 临时副本中运行，临时目录已清理，真实工作树只改了 `docs/verification/controlled-test-runner.md`。**已验收合并**。该任务首次运行也遇到新 worktree 的 `WRITE_OWNER` 缺失，修复后原会话续接成功。
 - **DSH 0.1 / 0.3 早期 · 松鼠栗子 · T-003** 与**历史 · 河狸阿堤 · T-001**：T-003 的 README 改写与 T-001 的 Claude Code 标签实现都已验收合并。当前 6 位演示同事全部使用 DSH + `deepseek-flash`，后续真实验证不再使用 Claude Code。
-- **自动化**：`pnpm test`（12 组，含任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）通过；`pnpm test:ui` 用本机 Edge 走通「连接仓库 → 招募 → 新建任务 → 执行 → 退回修改 → 验收合并 → 自定义岗位 → 编辑岗位」。
-- **本轮真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，任务板显示 T-011～T-015、归档架显示 10 项。用量账本读取到 20 轮真实运行（19 成功、1 失败、259 回合、约 31 分钟，2 条旧运行带费用合计 $2.90），与接口汇总一致；页面无运行时错误。
+- **自动化**：`pnpm test`（13 组，新增受控测试执行器真实输出与隔离方式测试；含任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）通过；`pnpm test:ui` 用本机 Edge 走通「连接仓库 → 招募 → 新建任务 → 执行 → 退回修改 → 验收合并 → 自定义岗位 → 编辑岗位」。
+- **真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，归档架显示 10 项。用量账本读取到 22 轮真实运行（21 成功、1 失败、274 回合、约 31 分钟，2 条旧运行带费用合计 $2.90），与接口汇总一致；页面无运行时错误。T-016 之后真实验证了 WSL 隔离副本测试。
 
 测试里没有替用户做自动验收，也没有为了看起来通过而删减日志：早期失败过的一轮（例如第一次 DSH 因 Windows 命令行参数里的换行报错）仍保留在数据库历史里。
 
@@ -153,12 +165,12 @@ data/           运行数据（已 gitignore；首次启动自动生成）
 
 - 大雁能看团队/任务板，能新建已指派、带依赖的待办任务；不能验收、合并、启动其他同事或修改任务状态；
 - 依赖只有「完成后才能开工」这一种门禁。验收时可以勾选自动接力，但它只启动**直接后继**中已指派、前置全部满足的任务；没有全自动触发或链条继续自动验收；
-- DSH 的工具白名单与文件沙箱现在会真实执行，内置岗位默认不再使用完全权限；受控测试执行器不是容器隔离，测试代码仍以工作台用户权限运行。Windows 沙箱不限制网络与进程可见性，也不能替代容器或系统账户隔离；Claude Code / Codex 不受岗位白名单约束。
+- DSH 的工具白名单与文件沙箱现在会真实执行，内置岗位默认不再使用完全权限。受控测试执行器有 WSL 时用临时副本隔离（真实工作树不被测试修改），但 WSL 仍可访问 `/mnt` 与网络，不是强安全边界；无 WSL 时会退回本机工作树。Windows 沙箱不限制网络与进程可见性；Claude Code / Codex 不受岗位白名单约束。
 - 还没有定时任务、外部连接器、移动端、多用户权限、拖拽看板、任务删除；归档是单个任务的收起/恢复，用量账本没有按时间区间筛选或预算告警。
 
 建议的下一步顺序：
 
-1. 用真正容器/WSL 运行时隔离测试代码（本机暂未安装 Docker，WSL 中也没有 node/DSH）；把受控测试执行器扩展为可配置的构建/测试命令；
-2. 用量账本支持按时间区间筛选、预算告警，并把 DSH 返回的 token/费用字段接入（若后续版本提供）；
+1. 用量账本支持按时间区间筛选、预算告警，并把 DSH 返回的 token/费用字段接入（若后续版本提供）；
+2. 在 WSL 里补齐依赖安装或改用真正的容器，让带 `node_modules`/原生依赖的仓库也能走隔离测试；把受控测试执行器扩展为可配置的构建/测试命令；
 3. 桌宠/桌面壳、定时任务、通知与任务永久删除（带二次确认）；
 4. 更完整的调度：允许大雁提出后续计划或直接触发已满足依赖的任务，但保留护林人的验收门禁。
