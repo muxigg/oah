@@ -536,6 +536,217 @@ const art: Record<SpeciesId, ReactNode> = {
       </G>
     </>
   ),
+
+  fox: (
+    <>
+      <circle cx="120" cy="110" r="92" fill="#FAF2DE" opacity=".48" />
+      <g fill="#D5A05A">
+        <path d="M36 62 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2 l6 -2Z" />
+        <circle cx="207" cy="82" r="3.5" />
+        <circle cx="204" cy="58" r="2.2" />
+      </g>
+      <G>
+        {/* big brush tail */}
+        <path
+          d="M144 217 C176 231 216 207 224 169 C229 142 212 122 192 130 C176 136 178 151 193 155 C208 159 208 181 188 194 C173 204 157 201 143 191Z"
+          fill="#C3693B"
+        />
+        <path d="M218 157 C216 139 204 128 192 131 C205 136 212 146 211 160Z" fill="#F3DEC8" stroke="none" />
+        <path d="M215 187 C207 201 190 211 172 216" fill="none" stroke="#E7A477" strokeWidth="3.5" opacity=".8" />
+        {/* ears */}
+        <path d="M68 95 C57 73 53 45 58 27 C77 39 96 56 105 75Z" fill="#C3693B" />
+        <path d="M137 75 C150 55 168 39 188 29 C190 53 183 78 174 97Z" fill="#C3693B" />
+        <path d="M73 74 C69 59 68 47 70 40 C80 47 88 57 93 67Z" fill="#F0C6A9" stroke="none" />
+        <path d="M148 67 C157 57 168 50 177 45 C178 58 173 73 166 86Z" fill="#F0C6A9" stroke="none" />
+        {/* body */}
+        <path d="M45 229 C48 188 78 164 121 164 C162 164 194 188 197 229Z" fill="#C3693B" />
+        <path d="M86 229 C88 199 103 181 121 181 C140 181 155 198 157 229Z" fill="#F3DEC8" strokeWidth="4" />
+        {/* head */}
+        <path
+          d="M64 112 C63 85 88 60 121 59 C154 60 178 85 177 113 C176 143 153 164 121 166 C89 164 65 143 64 112Z"
+          fill="#C3693B"
+        />
+        {/* white mask and cheeks */}
+        <path d="M65 119 C70 145 94 162 121 166 L121 123 C103 130 83 127 65 119Z" fill="#F7E8D6" strokeWidth="4" />
+        <path d="M177 119 C172 145 148 162 121 166 L121 123 C139 130 159 127 177 119Z" fill="#F7E8D6" strokeWidth="4" />
+        <path d="M107 73 Q116 61 128 59 M118 70 Q126 63 137 64" fill="none" stroke="#E7A477" strokeWidth="3" opacity=".8" />
+        {/* eyes */}
+        <circle cx="95" cy="106" r="8.5" fill={INK} strokeWidth="3" />
+        <circle cx="147" cy="106" r="8.5" fill={INK} strokeWidth="3" />
+        <circle cx="92" cy="103" r="2.6" fill={CREAM} stroke="none" />
+        <circle cx="144" cy="103" r="2.6" fill={CREAM} stroke="none" />
+        <path d="M82 92 Q95 86 107 92 M134 92 Q147 86 160 92" fill="none" strokeWidth="2.8" opacity=".65" />
+        {/* nose and mouth */}
+        <path d="M112 126 Q121 121 130 126 Q130 135 121 140 Q112 135 112 126Z" fill={INK} strokeWidth="3" />
+        <path d="M117 127 Q121 125 125 127" fill="none" stroke="#6D5743" strokeWidth="2.2" />
+        <path d="M121 140 Q121 148 113 150 M121 140 Q122 148 130 150" fill="none" strokeWidth="3.1" />
+        {/* whiskers and little paws */}
+        <path d="M86 139 L57 133 M86 145 L58 149 M156 139 L183 133 M156 145 L182 149" fill="none" strokeWidth="2.1" opacity=".5" />
+        <path d="M63 164 Q43 160 34 148 Q53 152 68 155Z" fill="#758B61" strokeWidth="3.5" />
+        <path d="M67 164 Q52 176 37 183 Q46 168 57 160Z" fill="#758B61" strokeWidth="3.5" />
+      </G>
+    </>
+  ),
+
+  hare: (
+    <>
+      <circle cx="121" cy="112" r="92" fill="#FAF3E3" opacity=".46" />
+      <g fill="#C4A06F">
+        <circle cx="40" cy="79" r="4" />
+        <circle cx="210" cy="128" r="2.7" />
+        <path d="M201 52 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2Z" />
+      </g>
+      <G>
+        {/* long ears */}
+        <path d="M92 94 C70 68 58 28 67 10 C84 2 104 36 112 82Z" fill="#B99B72" />
+        <path d="M130 83 C137 45 151 11 170 8 C185 14 179 49 160 88Z" fill="#B99B72" />
+        <path d="M87 72 C77 54 71 30 74 22 C83 22 93 45 100 69Z" fill="#E8CBB0" stroke="none" />
+        <path d="M142 73 C150 44 158 26 167 23 C174 29 170 51 158 72Z" fill="#E8CBB0" stroke="none" />
+        {/* body */}
+        <path d="M48 229 C50 190 78 165 121 165 C164 165 192 191 194 229Z" fill="#B99B72" />
+        <path d="M86 229 C86 201 101 184 121 184 C141 184 156 201 157 229Z" fill="#F0E4D3" strokeWidth="4" />
+        {/* head */}
+        <path
+          d="M64 126 C62 94 86 74 121 74 C156 74 181 94 178 127 C176 153 153 168 121 168 C89 168 66 153 64 126Z"
+          fill="#C4A77E"
+        />
+        <path d="M104 84 Q113 77 122 78 M118 80 Q126 75 135 80" fill="none" stroke="#E4CAA3" strokeWidth="3" opacity=".85" />
+        {/* soft cheeks */}
+        <path d="M84 142 C98 153 145 153 160 142 C157 158 142 167 122 167 C102 167 87 158 84 142Z" fill="#F4E7D4" strokeWidth="4" />
+        {/* eyes */}
+        <circle cx="96" cy="120" r="8" fill={INK} strokeWidth="3" />
+        <circle cx="147" cy="120" r="8" fill={INK} strokeWidth="3" />
+        <circle cx="93" cy="117" r="2.5" fill={CREAM} stroke="none" />
+        <circle cx="144" cy="117" r="2.5" fill={CREAM} stroke="none" />
+        <path d="M85 108 Q96 104 107 108 M136 108 Q147 104 158 108" fill="none" strokeWidth="2.6" opacity=".6" />
+        {/* nose and mouth */}
+        <path d="M115 139 Q121 136 127 139 Q126 146 121 147 Q116 146 115 139Z" fill={INK} strokeWidth="3" />
+        <path d="M121 147 Q121 154 114 155 M121 147 Q122 154 128 155" fill="none" strokeWidth="3" />
+        <path d="M117 151 L117 158 L120 158 L120 151Z M122 151 L122 158 L125 158 L125 151Z" fill={CREAM} strokeWidth="2" />
+        {/* whiskers */}
+        <path d="M88 143 L59 137 M88 149 L58 153 M153 143 L181 137 M153 149 L182 153" fill="none" strokeWidth="2.1" opacity=".5" />
+        {/* a little wildflower */}
+        <path d="M174 223 Q169 203 176 185" fill="none" stroke="#6F895E" strokeWidth="4" />
+        <path d="M174 207 Q188 202 194 190 Q180 191 172 199Z" fill="#7A9467" strokeWidth="3.5" />
+        <circle cx="176" cy="180" r="6" fill="#D8A95B" strokeWidth="3" />
+        <circle cx="167" cy="186" r="5" fill="#F1D69E" strokeWidth="3" />
+        <circle cx="183" cy="187" r="5" fill="#F1D69E" strokeWidth="3" />
+      </G>
+    </>
+  ),
+
+  hedgehog: (
+    <>
+      <circle cx="120" cy="123" r="88" fill="#FAF2DE" opacity=".38" />
+      <g fill="#C99A65">
+        <circle cx="42" cy="55" r="3.5" />
+        <circle cx="204" cy="70" r="2.4" />
+        <path d="M35 102 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2Z" />
+      </g>
+      <G>
+        {/* coat of spikes */}
+        <path
+          d="M24 167 L48 150 L40 138 L50 128 L27 108 L57 108 L57 94 L71 91 L64 62 L88 78 L96 67 L109 72 L120 44 L131 72 L144 67 L152 78 L176 62 L169 91 L183 94 L183 108 L213 108 L190 128 L200 138 L192 150 L186 196 L174 224 L64 224 L52 196Z"
+          fill="#8F6B50"
+        />
+        <g fill="none" stroke="#C39B78" strokeWidth="3.2" strokeLinecap="round" opacity=".8">
+          <path d="M67 123 Q74 111 86 105 M102 89 Q109 78 120 75 M145 88 Q156 96 162 108 M174 127 Q183 137 185 150" />
+          <path d="M56 158 Q59 149 64 143 M194 162 Q190 151 187 147" />
+        </g>
+        {/* feet */}
+        <ellipse cx="83" cy="222" rx="20" ry="10" fill="#6E4D3A" strokeWidth="4" />
+        <ellipse cx="157" cy="222" rx="20" ry="10" fill="#6E4D3A" strokeWidth="4" />
+        {/* soft face */}
+        <path
+          d="M68 161 C70 137 91 121 121 122 C151 120 172 139 173 163 C174 190 151 207 121 207 C91 207 68 189 68 161Z"
+          fill="#F2DDC3"
+          strokeWidth="4"
+        />
+        <path d="M101 137 Q112 128 124 132 M118 135 Q128 130 139 138" fill="none" stroke="#D5B291" strokeWidth="3" opacity=".8" />
+        {/* rosy cheeks */}
+        <ellipse cx="88" cy="180" rx="10" ry="6" fill="#E3A58E" stroke="none" opacity=".55" />
+        <ellipse cx="154" cy="180" rx="10" ry="6" fill="#E3A58E" stroke="none" opacity=".55" />
+        {/* eyes */}
+        <circle cx="99" cy="159" r="7.5" fill={INK} strokeWidth="3" />
+        <circle cx="144" cy="159" r="7.5" fill={INK} strokeWidth="3" />
+        <circle cx="96.5" cy="156.5" r="2.4" fill={CREAM} stroke="none" />
+        <circle cx="141.5" cy="156.5" r="2.4" fill={CREAM} stroke="none" />
+        <path d="M88 150 Q99 146 110 150 M133 150 Q144 146 155 150" fill="none" strokeWidth="2.4" opacity=".55" />
+        {/* nose and smile */}
+        <path d="M113 173 Q121 168 129 173 Q128 183 121 187 Q114 183 113 173Z" fill={INK} strokeWidth="3" />
+        <path d="M117 174 Q121 172 125 174" fill="none" stroke="#6D5743" strokeWidth="2" />
+        <path d="M121 187 Q121 194 112 195 M121 187 Q122 194 131 195" fill="none" strokeWidth="3" />
+        {/* a mushroom beside it */}
+        <path d="M188 224 Q182 207 190 193 Q198 202 201 224Z" fill="#F0DFC5" strokeWidth="3.5" />
+        <path d="M167 197 Q171 174 195 172 Q215 176 221 197 Q194 206 167 197Z" fill="#B35C48" strokeWidth="4" />
+        <circle cx="184" cy="187" r="4" fill="#F3DCC9" stroke="none" />
+        <circle cx="202" cy="192" r="3" fill="#F3DCC9" stroke="none" />
+        <path d="M54 225 Q58 214 55 204 M64 225 Q70 215 72 207" fill="none" stroke="#748B64" strokeWidth="3.5" />
+      </G>
+    </>
+  ),
+
+  otter: (
+    <>
+      <circle cx="120" cy="110" r="92" fill="#EAF3E9" opacity=".6" />
+      <g fill="none" stroke="#79A4A7" strokeWidth="3.5" strokeLinecap="round" opacity=".75">
+        <path d="M25 84 Q38 76 51 84 Q64 92 77 84" />
+        <path d="M174 48 Q186 40 198 48 Q210 56 222 48" />
+        <path d="M25 208 Q40 198 55 208 Q70 218 85 208" />
+      </g>
+      <g fill="#A7CAC7">
+        <circle cx="201" cy="152" r="5" />
+        <circle cx="214" cy="132" r="3" />
+        <circle cx="44" cy="48" r="3" />
+      </g>
+      <G>
+        {/* body */}
+        <path d="M50 229 C52 187 80 158 121 158 C162 158 190 187 192 229Z" fill="#916F55" />
+        <path d="M84 229 C85 197 100 177 121 177 C143 177 158 197 159 229Z" fill="#E9CFB2" strokeWidth="4" />
+        {/* little ears */}
+        <circle cx="67" cy="86" r="15" fill="#7B5C47" />
+        <circle cx="175" cy="86" r="15" fill="#7B5C47" />
+        <circle cx="67" cy="86" r="6" fill="#BE987B" strokeWidth="3" />
+        <circle cx="175" cy="86" r="6" fill="#BE987B" strokeWidth="3" />
+        {/* head */}
+        <path
+          d="M58 116 C56 85 83 60 121 60 C159 60 185 84 183 118 C182 151 158 174 121 175 C84 174 60 150 58 116Z"
+          fill="#9A7658"
+        />
+        <path d="M102 77 Q113 66 126 66 M119 72 Q131 66 143 72" fill="none" stroke="#C39B7B" strokeWidth="3" opacity=".8" />
+        {/* cream face */}
+        <path
+          d="M73 128 C78 102 98 90 121 90 C144 90 165 102 170 128 C173 149 150 164 121 164 C92 164 70 149 73 128Z"
+          fill="#ECD4B7"
+          strokeWidth="4"
+        />
+        {/* eyes */}
+        <circle cx="96" cy="115" r="8.5" fill={INK} strokeWidth="3" />
+        <circle cx="146" cy="115" r="8.5" fill={INK} strokeWidth="3" />
+        <circle cx="93" cy="112" r="2.5" fill={CREAM} stroke="none" />
+        <circle cx="143" cy="112" r="2.5" fill={CREAM} stroke="none" />
+        <path d="M84 103 Q96 98 108 103 M134 103 Q146 98 158 103" fill="none" strokeWidth="2.5" opacity=".6" />
+        {/* nose and mouth */}
+        <path d="M112 130 Q121 125 130 130 Q129 139 121 142 Q113 139 112 130Z" fill={INK} strokeWidth="3" />
+        <path d="M117 131 Q121 129 125 131" fill="none" stroke="#6D5743" strokeWidth="2" />
+        <path d="M121 142 Q121 150 113 152 M121 142 Q122 150 129 152" fill="none" strokeWidth="3" />
+        {/* whiskers */}
+        <path d="M89 139 L58 134 M89 145 L59 150 M153 139 L184 134 M153 145 L183 150" fill="none" strokeWidth="2.1" opacity=".55" />
+        {/* paws and river stone */}
+        <ellipse cx="121" cy="205" rx="29" ry="22" fill="#DEC08F" strokeWidth="4" />
+        <path
+          d="M92 205 C99 187 126 185 143 198 C152 209 139 221 124 221 C110 222 103 213 111 204 C119 194 132 202 128 211"
+          fill="none"
+          stroke="#9D744B"
+          strokeWidth="3"
+        />
+        <path d="M109 188 Q123 191 137 203" fill="none" stroke="#F0DDB8" strokeWidth="2.5" opacity=".8" />
+        <path d="M75 206 C84 197 95 200 97 210 C96 219 86 223 77 219Z" fill="#9A7658" strokeWidth="4" />
+        <path d="M167 206 C158 197 147 200 145 210 C146 219 156 223 165 219Z" fill="#9A7658" strokeWidth="4" />
+        <path d="M80 212 L86 215 M88 214 L93 213 M162 212 L156 215 M154 214 L149 213" fill="none" strokeWidth="2.2" opacity=".65" />
+      </G>
+    </>
+  ),
 };
 
 interface AnimalPortraitProps {

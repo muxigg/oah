@@ -1782,6 +1782,14 @@ svg {
   gap: 5px;
 }
 
+.species-picker-note {
+  flex-basis: 100%;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
 .species-pick {
   display: inline-flex;
   align-items: center;
@@ -1802,6 +1810,10 @@ svg {
   color: var(--ink);
   border-color: var(--moss);
   background: #e5edda;
+}
+
+.species-extension-hint {
+  color: #775a38;
 }
 
 .edit-agent-preview {

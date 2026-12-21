@@ -6,7 +6,11 @@ export type SpeciesId =
   | 'owl'
   | 'crow'
   | 'bee'
-  | 'squirrel';
+  | 'squirrel'
+  | 'fox'
+  | 'hare'
+  | 'hedgehog'
+  | 'otter';
 
 export interface SpeciesMeta {
   id: SpeciesId;
@@ -17,7 +21,7 @@ export interface SpeciesMeta {
   fieldNote: string;
 }
 
-export const SPECIES_ORDER: SpeciesId[] = [
+export const BUILTIN_SPECIES_ORDER: SpeciesId[] = [
   'goose',
   'beaver',
   'bowerbird',
@@ -27,6 +31,11 @@ export const SPECIES_ORDER: SpeciesId[] = [
   'bee',
   'squirrel',
 ];
+
+/** Extra natures for custom roles; they deliberately have no built-in role or mission. */
+export const EXTENDED_SPECIES_ORDER: SpeciesId[] = ['fox', 'hare', 'hedgehog', 'otter'];
+
+export const SPECIES_ORDER: SpeciesId[] = [...BUILTIN_SPECIES_ORDER, ...EXTENDED_SPECIES_ORDER];
 
 export const SPECIES: Record<SpeciesId, SpeciesMeta> = {
   goose: {
@@ -92,6 +101,38 @@ export const SPECIES: Record<SpeciesId, SpeciesMeta> = {
     accent: '#A45F36',
     soft: '#F0DCCA',
     fieldNote: '把重要的东西藏好，下次一定找得到。',
+  },
+  fox: {
+    id: 'fox',
+    callName: '狐狸',
+    latin: 'Vulpes vulpes',
+    accent: '#B25A32',
+    soft: '#F4DFCB',
+    fieldNote: '脚步轻，耳朵灵，喜欢绕着问题多看一圈再出手。',
+  },
+  hare: {
+    id: 'hare',
+    callName: '野兔',
+    latin: 'Lepus europaeus',
+    accent: '#8D7954',
+    soft: '#EFE6D3',
+    fieldNote: '耳朵长，动作快，总能先听见风向里的细小变化。',
+  },
+  hedgehog: {
+    id: 'hedgehog',
+    callName: '刺猬',
+    latin: 'Erinaceus europaeus',
+    accent: '#7C5A42',
+    soft: '#EDE2D3',
+    fieldNote: '外表有刺，心里柔软，习惯一步一步把角落翻清楚。',
+  },
+  otter: {
+    id: 'otter',
+    callName: '水獭',
+    latin: 'Lutra lutra',
+    accent: '#4E7B81',
+    soft: '#DCE9E7',
+    fieldNote: '顺着水流找缝隙，也愿意把找到的好东西带给同伴。',
   },
 };
 

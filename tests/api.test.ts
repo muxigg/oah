@@ -661,3 +661,36 @@ test('同事可以离职并重新邀请，未完成任务会拦住离职', async
   const reassigned = await api('PATCH', `/api/tasks/${unassigned.id}`, { assigneeAgentId: agent.id });
   assert.equal(reassigned.assigneeAgentId, agent.id);
 });
+
+test('扩展物种可以创建自定义岗位，但不会自动多出内置岗位', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const builtinBefore = boot.roles.filter((role: any) => role.isBuiltin).length;
+  assert.equal(builtinBefore, 8);
+  assert.equal(boot.roles.some((role: any) => role.species === 'fox'), false);
+
+  const fox = await api('POST', '/api/roles', {
+    species: 'fox',
+    title: '野狐观察员',
+    tagline: '先看清风向，再轻轻落步。',
+    mission: '观察项目里容易忽略的变化，把线索整理给同伴。',
+    deliverables: '观察记录\n值得继续追的线索',
+    boundaries: '不修改业务代码\n不替同事做验收决定',
+    prompt: '先读上下文，再写下观察和下一步建议。',
+  }, 201);
+  assert.equal(fox.species, 'fox');
+  assert.equal(fox.isBuiltin, false);
+  assert.deepEqual(fox.allowedTools, ['read']);
+  assert.equal(fox.sandboxMode, 'read-only');
+
+  const after = await api('GET', '/api/bootstrap');
+  assert.equal(after.roles.filter((role: any) => role.isBuiltin).length, builtinBefore);
+  assert.equal(after.roles.some((role: any) => role.id === fox.id), true);
+
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: fox.id,
+    name: '阿狸',
+    runtime: 'demo',
+  }, 201);
+  assert.equal((await api('GET', `/api/agents/${agent.id}`)).role.species, 'fox');
+});

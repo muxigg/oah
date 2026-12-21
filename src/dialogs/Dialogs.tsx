@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AgentDetail, Role, RuntimeId, RuntimeInfo, Task, TaskStatus } from '../../shared/types';
-import { SPECIES, SPECIES_ORDER, isSpeciesId, type SpeciesId } from '../../shared/species';
+import { BUILTIN_SPECIES_ORDER, EXTENDED_SPECIES_ORDER, SPECIES, isSpeciesId, type SpeciesId } from '../../shared/species';
 import {
   SANDBOX_OPTIONS,
   SANDBOX_WARNING,
@@ -38,6 +38,10 @@ const NAME_IDEAS: Record<SpeciesId, string> = {
   crow: '墨羽',
   bee: '小酿',
   squirrel: '栗子',
+  fox: '阿狸',
+  hare: '小跃',
+  hedgehog: '团子',
+  otter: '阿溪',
 };
 
 function FormError({ message }: { message: string }) {
@@ -858,6 +862,31 @@ function RoleDialog({ roleId }: { roleId?: string }) {
   const { pending, error, run } = useSubmit();
   const meta = SPECIES[species];
 
+  function speciesOption(id: SpeciesId) {
+    return (
+      <button
+        key={id}
+        type="button"
+        className={`species-pick ${species === id ? 'is-selected' : ''}`}
+        aria-pressed={species === id}
+        onClick={() => {
+          if (isSpeciesId(id)) {
+            setSpecies(id);
+            if (!editing) {
+              const policy = defaultRolePolicy(id);
+              setAllowedTools(policy.allowedTools);
+              setSandboxMode(policy.sandboxMode);
+            }
+          }
+        }}
+        title={SPECIES[id].callName}
+      >
+        <AnimalPortrait species={id} size={32} decorative />
+        <span>{SPECIES[id].callName}</span>
+      </button>
+    );
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     await run(async () => {
@@ -896,31 +925,17 @@ function RoleDialog({ roleId }: { roleId?: string }) {
               <p className="species-fixed">{meta.callName} <small>· {meta.latin} · 创建后不更换物种</small></p>
             ) : (
               <div className="species-picker" role="group" aria-label="物种天性">
-                {SPECIES_ORDER.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`species-pick ${species === id ? 'is-selected' : ''}`}
-                    aria-pressed={species === id}
-                    onClick={() => {
-                      if (isSpeciesId(id)) {
-                        setSpecies(id);
-                        if (!editing) {
-                          const policy = defaultRolePolicy(id);
-                          setAllowedTools(policy.allowedTools);
-                          setSandboxMode(policy.sandboxMode);
-                        }
-                      }
-                    }}
-                    title={SPECIES[id].callName}
-                  >
-                    <AnimalPortrait species={id} size={32} decorative />
-                    <span>{SPECIES[id].callName}</span>
-                  </button>
-                ))}
+                {BUILTIN_SPECIES_ORDER.map(speciesOption)}
+                <span className="species-picker-note">扩展天性 · 暂无预置岗位</span>
+                {EXTENDED_SPECIES_ORDER.map(speciesOption)}
               </div>
             )}
             <p className="field-hint">“{meta.fieldNote}”</p>
+            {!editing && EXTENDED_SPECIES_ORDER.includes(species) ? (
+              <p className="field-hint species-extension-hint">
+                这是扩展天性：只有画像和天性笔记，还没有预置岗位使命。请在下面写下属于它的岗位说明；工具权限默认只读，可以在下方调整。
+              </p>
+            ) : null}
           </div>
         </div>
 

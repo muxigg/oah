@@ -134,7 +134,7 @@ export default function RoleGuide() {
         <div className="roles-hero-copy reveal">
           <div className="eyebrow">FIELD GUIDE · 林地岗位图鉴</div>
           <h1 className="page-title roles-title">
-            八种天性，<br />
+            十二种天性，<br />
             <em>一片林地。</em>
           </h1>
           <p className="page-lede">
@@ -185,7 +185,7 @@ export default function RoleGuide() {
         <div className="roles-foot-mark"><BookOpen size={20} strokeWidth={1.5} /></div>
         <div>
           <h3>物种只是开始，岗位可以慢慢长。</h3>
-          <p>自定义岗位可以借用任意一种动物的天性，比如“河狸 · 前端工程师”或“猫头鹰 · 安全评审”。旧的岗位卡也能随时重新编辑。</p>
+          <p>自定义岗位可以借用任意一种动物的天性，比如“河狸 · 前端工程师”或“猫头鹰 · 安全评审”。新添的狐狸、野兔、刺猬、水獭只定义了画像和天性笔记，还没有预置岗位使命——先选天性，再写下属于它的岗位。旧的岗位卡也能随时重新编辑。</p>
         </div>
         <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'new-role' })}>
           <Plus size={16} /> 新建岗位
