@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 林地同事 · 受控测试执行器客户端。
+ * 林地 · 受控测试执行器客户端。
  * Runs the task worktree's declared `npm test` through the workbench, using
  * the ephemeral OAH_AGENT_BADGE injected for the current run.
  */

@@ -60,6 +60,6 @@ export async function refreshRuntimes(): Promise<RuntimeInfo[]> {
 
 export function useDocumentTitle(title: string | undefined) {
   useEffect(() => {
-    document.title = title ? `${title} · 林地同事` : '林地同事 · Woodland Crew';
+    document.title = title ? `${title} · 林地` : '林地 · Woodland';
   }, [title]);
 }

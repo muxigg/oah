@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Woodland Crew controlled test runner, isolated copy inside WSL.
+# Woodland controlled test runner, isolated copy inside WSL.
 # Usage:
 #   wsl-test-runner.sh --check [node_dir]
 #   wsl-test-runner.sh <linux-worktree-path> [node_dir]

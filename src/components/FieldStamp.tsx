@@ -27,7 +27,7 @@ export function FieldStamp({ size = 286 }: { size?: number }) {
         <circle cx="140" cy="140" r="95" fill="#EEE6D4" opacity=".7" />
         <text fontFamily="Fraunces, Georgia, serif" fontSize="12.5" letterSpacing="2.9" fill="#415542" fontWeight="600">
           <textPath href={`#${id}-text-circle`} startOffset="0">
-            WOODLAND CREW · FIELD STATION · EST. 2026 ·
+            WOODLAND · FIELD STATION · EST. 2026 ·
           </textPath>
         </text>
         <text fontFamily="Fraunces, Georgia, serif" fontSize="8.8" letterSpacing="3.1" fill="#7B8674" fontWeight="600">
@@ -61,7 +61,7 @@ export function FieldStamp({ size = 286 }: { size?: number }) {
           <path d="M211 140H220" />
         </g>
         <text x="140" y="236" textAnchor="middle" fontFamily="'ZCOOL XiaoWei', serif" fontSize="16" fill="#334938" letterSpacing="2">
-          林地同事
+          林地
         </text>
       </svg>
     </div>

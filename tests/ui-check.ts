@@ -1,5 +1,5 @@
 /**
- * Browser walkthrough for the Woodland Crew MVP.
+ * Browser walkthrough for the Woodland MVP.
  * Starts an isolated server, drives the real UI with Edge via Playwright, and walks:
  * add habitat → hire beaver → create task → start → return feedback → approve & merge → custom role.
  * Run `pnpm build` before this script (it serves dist/client).
@@ -50,7 +50,7 @@ async function waitFor<T>(label: string, check: () => Promise<T | null | undefin
 async function main() {
   assert.ok(fs.existsSync(path.join(root, 'dist/client/index.html')), 'Run `pnpm build` before `pnpm test:ui`.');
   assert.ok(fs.existsSync(EDGE), 'Microsoft Edge is required for this local UI check.');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-crew-ui-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
   const repo = path.join(tmp, 'repo');
   fs.cpSync(path.join(root, 'examples', 'forest-notes'), repo, { recursive: true });
   const git = (args: string[], cwd = repo) => {

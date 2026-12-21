@@ -320,7 +320,7 @@ export function commitWorktree(task: Task): { committed: boolean; commit: string
   const message = `oah: ${task.code} ${task.title}`;
   const r = runGit(
     cwd,
-    ['-c', 'user.name=林地同事', '-c', 'user.email=woodland@local', 'commit', '-m', message],
+    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'commit', '-m', message],
     true,
   );
   if (r.status !== 0) {
@@ -363,7 +363,7 @@ export function mergeTask(task: Task, project: Project): { merged: boolean; merg
   if (!branch) throw new HttpError(409, '这个任务还没有自己的分支。');
   const merge = runGit(
     repo,
-    ['-c', 'user.name=林地同事', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', `merge: ${task.code} ${task.title}`, branch],
+    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', `merge: ${task.code} ${task.title}`, branch],
     true,
   );
   if (merge.status !== 0) {

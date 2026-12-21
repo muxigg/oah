@@ -399,7 +399,7 @@ function Assigner({
     <section className="paper-sheet assigner-panel">
       <div className="eyebrow">WHO WILL TAKE IT?</div>
       <h2>先给这件事找一位同事</h2>
-      <p>选一位合适的林地同事，它会带着自己的天性、岗位说明和一间独立工作区开始工作。</p>
+        <p>选一位合适的同事，它会带着自己的天性、岗位说明和一间独立工作区开始工作。</p>
       {agents.length === 0 ? (
         <div className="assigner-empty">
           <p>林地里还没有同事。</p>
@@ -461,7 +461,8 @@ export default function TaskDetailPage() {
 
   useEffect(() => {
     try {
-      setAutoStartNext(window.localStorage.getItem('woodland-crew:auto-start-dependents') === '1');
+      const saved = window.localStorage.getItem('woodland:auto-start-dependents') ?? window.localStorage.getItem('woodland-crew:auto-start-dependents');
+      setAutoStartNext(saved === '1');
     } catch {
       /* localStorage may be unavailable */
     }
@@ -716,7 +717,8 @@ export default function TaskDetailPage() {
                       const checked = event.target.checked;
                       setAutoStartNext(checked);
                       try {
-                        window.localStorage.setItem('woodland-crew:auto-start-dependents', checked ? '1' : '0');
+                        window.localStorage.setItem('woodland:auto-start-dependents', checked ? '1' : '0');
+                        window.localStorage.removeItem('woodland-crew:auto-start-dependents');
                       } catch {
                         /* preference is optional */
                       }

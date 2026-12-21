@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 林地同事 · 协调者的受控团队工具。
+ * 林地 · 协调者的受控团队工具。
  * The workbench injects OAH_CONTROL_URL and an ephemeral OAH_AGENT_BADGE into a coordinator run.
  * This CLI only knows how to inspect the team/tasks and create assigned todo tasks with dependencies.
  */
@@ -13,10 +13,10 @@ const args = process.argv.slice(2);
 
 function usage(exitCode = 0) {
   const text = [
-    '林地同事 · 协调者工具',
+    '林地 · 协调者工具',
     '',
     '用法：',
-    '  node oah-agent.mjs team                         查看林地同事（名字、岗位、运行方式）',
+    '  node oah-agent.mjs team                         查看林地里的同事（名字、岗位、运行方式）',
     '  node oah-agent.mjs tasks                        查看任务板（编号、状态、负责人、前置依赖）',
     '  node oah-agent.mjs task T-004                   查看一项任务的说明、验收标准与最近交付摘要',
     '  node oah-agent.mjs create-task --title "..." --assignee "名字" [--brief "..."] [--acceptance "..."]',
@@ -105,7 +105,7 @@ async function main() {
 
   if (command === 'team') {
     const context = await api('GET', '/api/agent-tools/context');
-    console.log(`${context.project.name} 的林地同事：`);
+    console.log(`${context.project.name} 的同事：`);
     for (const member of context.team) {
       console.log(`- ${member.name}｜${member.callName} · ${member.title}｜${member.runtimeLabel}${member.modelLabel ? ` · ${member.modelLabel}` : ''}${member.busyWith ? `｜正在做 ${member.busyWith}` : '｜现在空闲'}｜id=${member.id}`);
     }

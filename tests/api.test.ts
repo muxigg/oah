@@ -66,7 +66,7 @@ function git(args: string[], cwd = repo) {
 }
 
 before(async () => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-crew-test-'));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-test-'));
   repo = path.join(tmp, 'repo');
   dataDir = path.join(tmp, 'data');
   fs.cpSync(path.join(root, 'examples', 'forest-notes'), repo, { recursive: true });

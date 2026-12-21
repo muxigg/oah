@@ -348,7 +348,7 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
 
   return (
     <Modal
-      title="招募一位林地同事"
+      title="招募一位同事"
       eyebrow="A NEW COLLEAGUE"
       description="先选一种天性，再决定它以怎样的方式工作。名字和工牌以后都能再改。"
       onClose={closeDialog}

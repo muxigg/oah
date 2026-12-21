@@ -53,8 +53,8 @@ export function Sidebar() {
             <SproutMark size={31} color="#F4E8D0" />
           </span>
           <span className="brand-words">
-            <span className="brand-cn">林地同事</span>
-            <span className="brand-en">WOODLAND CREW</span>
+            <span className="brand-cn">林地</span>
+            <span className="brand-en">WOODLAND</span>
           </span>
         </NavLink>
         <p className="sidebar-motto">把每位同事，放在适合它的树梢上。</p>

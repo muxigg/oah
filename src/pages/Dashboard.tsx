@@ -222,8 +222,8 @@ export default function Dashboard() {
       <section className="section roster-section reveal reveal-delay-2">
         <div className="section-head">
           <div>
-            <div className="eyebrow">THE WOODLAND CREW</div>
-            <h2 className="section-title">林地同事</h2>
+            <div className="eyebrow">THE WOODLAND</div>
+            <h2 className="section-title">林地里的同事</h2>
             <p className="section-sub">每位同事都有自己的天性、岗位和正在忙的事。</p>
           </div>
           <Link to="/roles" className="text-link">
@@ -303,7 +303,7 @@ export default function Dashboard() {
         </section>
       </div>
       <footer className="dashboard-foot">
-        <span>WOODLAND CREW · FIELD NOTES FROM A LOCAL GROVE</span>
+        <span>WOODLAND · FIELD NOTES FROM A LOCAL GROVE</span>
         <span>把 Agent 当同事，而不是终端。</span>
       </footer>
     </div>

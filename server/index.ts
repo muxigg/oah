@@ -119,7 +119,7 @@ app.get('/api/stream', (req: Request, res: Response) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
-  res.write(': woodland-crew connected\n\n');
+  res.write(': woodland connected\n\n');
   clients.add(res);
   const ping = setInterval(() => {
     try {
@@ -137,7 +137,7 @@ app.get('/api/stream', (req: Request, res: Response) => {
 /* --------------------------------- bootstrap ------------------------------- */
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'woodland-crew', version: APP_VERSION });
+  res.json({ ok: true, service: 'woodland', version: APP_VERSION });
 });
 
 app.get('/api/runtimes', async (req, res) => {
@@ -1109,7 +1109,7 @@ if (fs.existsSync(clientDir)) {
   app.get('/', (_req, res) => {
     res
       .type('text/plain; charset=utf-8')
-      .send('林地同事 API 已启动。前端还没有构建，请运行 pnpm build 后再试，或者使用 pnpm dev 进入开发模式。');
+    .send('林地 API 已启动。前端还没有构建，请运行 pnpm build 后再试，或者使用 pnpm dev 进入开发模式。');
   });
 }
 
@@ -1125,22 +1125,22 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
     res.status(400).json({ error: '请求里的 JSON 格式不正确。' });
     return;
   }
-  console.error('[woodland-crew] unexpected error', error);
+  console.error('[woodland] unexpected error', error);
   res.status(500).json({ error: error instanceof Error ? error.message : '工作台遇到一个意外错误。' });
 });
 
 /* ---------------------------------- startup --------------------------------- */
 
 const server = app.listen(listenPort, '127.0.0.1', () => {
-  console.log(`[woodland-crew] 林地同事已醒来 → http://127.0.0.1:${listenPort}`);
-  console.log(`[woodland-crew] 数据目录：${dir}`);
+  console.log(`[woodland] 林地已醒来 → http://127.0.0.1:${listenPort}`);
+  console.log(`[woodland] 数据目录：${dir}`);
 });
 
 server.on('error', (error: any) => {
   if (error?.code === 'EADDRINUSE') {
-    console.error(`[woodland-crew] 端口 ${listenPort} 已被占用。可以设置 OAH_PORT 换一个端口。`);
+  console.error(`[woodland] 端口 ${listenPort} 已被占用。可以设置 OAH_PORT 换一个端口。`);
   } else {
-    console.error('[woodland-crew] 服务启动失败', error);
+  console.error('[woodland] 服务启动失败', error);
   }
   process.exitCode = 1;
 });

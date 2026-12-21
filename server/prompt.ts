@@ -5,7 +5,7 @@ import { SPECIES } from '../shared/species';
 function roleBlock(role: Role, agent: Agent): string {
   const species = SPECIES[role.species];
   return [
-    `你是「${species.callName} · ${role.title}」，你的名字是「${agent.name}」。你是林地同事中的一员，这个岗位的信条是：${role.tagline}`,
+    `你是「${species.callName} · ${role.title}」，你的名字是「${agent.name}」。你是林地中的一员，这个岗位的信条是：${role.tagline}`,
     '',
     '【岗位使命】',
     role.mission,
@@ -133,7 +133,7 @@ export function buildRunPrompt(args: PromptArgs): string {
     : '';
 
   return [
-    '# 林地同事 · 任务委托',
+    '# 林地 · 任务委托',
     '',
     header,
     '',

@@ -16,7 +16,8 @@ import ArchivePage from './pages/Archive';
 import UsagePage from './pages/Usage';
 import RuntimesPage from './pages/Runtimes';
 
-const STORAGE_KEY = 'woodland-crew:project';
+const STORAGE_KEY = 'woodland:project';
+const LEGACY_STORAGE_KEY = 'woodland-crew:project';
 
 function BootSplash() {
   return (
@@ -24,8 +25,8 @@ function BootSplash() {
       <div className="boot-splash-mark">
         <SproutMark size={42} color="#F4E8D0" />
       </div>
-      <div className="boot-splash-title">林地同事</div>
-      <div className="boot-splash-sub">WOODLAND CREW</div>
+      <div className="boot-splash-title">林地</div>
+      <div className="boot-splash-sub">WOODLAND</div>
       <p>林地正在醒来…</p>
     </div>
   );
@@ -74,7 +75,7 @@ export default function App() {
   const bootstrap = useBootstrap();
   const [currentProjectId, setCurrentProjectIdState] = useState<string | null>(() => {
     try {
-      return window.localStorage.getItem(STORAGE_KEY);
+      return window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem(LEGACY_STORAGE_KEY);
     } catch {
       return null;
     }
@@ -87,6 +88,7 @@ export default function App() {
     setCurrentProjectIdState(id);
     try {
       window.localStorage.setItem(STORAGE_KEY, id);
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       /* private mode, not essential */
     }
@@ -95,6 +97,16 @@ export default function App() {
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  useEffect(() => {
+    if (!currentProjectId) return;
+    try {
+      if (!window.localStorage.getItem(STORAGE_KEY)) window.localStorage.setItem(STORAGE_KEY, currentProjectId);
+      if (window.localStorage.getItem(LEGACY_STORAGE_KEY)) window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      /* private mode, not essential */
+    }
+  }, [currentProjectId]);
 
   const toast = useCallback(
     (message: string, tone: ToastItem['tone'] = 'success') => {

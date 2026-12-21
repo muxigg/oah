@@ -1,16 +1,16 @@
-# 林地同事 · Woodland Crew
+# 林地 · Woodland
 
 一个自用、本地优先的多 Agent 团队工作台。它把 Agent 当成有岗位的同事：用林地动物区分角色天性，用名字区分个体，用独立 Git 工作树、交付物和验收流程把工作交出去、收回来。
 
-![林地同事首页](docs/previews/overview.png)
+![林地首页](docs/previews/overview.png)
 
-更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [验收后的自动接力](docs/previews/auto-start.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png)
+更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png)
 
 > 当前是自用 MVP：单机、单人、本地运行。目标是先把「有角色、有边界、有交付」的最小闭环跑顺，不是复刻 Orca 的全部功能。
 
 ## 已经能用什么
 
-- **林地同事**：内置 8 个岗位角色——大雁·协调者、河狸·开发工程师、园丁鸟·设计师、啄木鸟·测试工程师、猫头鹰·评审·架构、乌鸦·调研·探索、蜜蜂·交付·运维、松鼠·文档·知识。每个角色都有自己的使命、交付物、边界和工作手册。
+- **林地**：内置 8 个岗位角色——大雁·协调者、河狸·开发工程师、园丁鸟·设计师、啄木鸟·测试工程师、猫头鹰·评审·架构、乌鸦·调研·探索、蜜蜂·交付·运维、松鼠·文档·知识。每个角色都有自己的使命、交付物、边界和工作手册。
 - **招募与设定**：可以选一个角色，给它起名字，选择实际运行方式；岗位说明和图鉴里的自定义岗位都可以改，也可以借用任意物种新建岗位。
 - **运行方式管理页**：侧边栏「运行方式」自动探测本机 DSH、Claude Code、Codex CLI 和彩排模式，显示版本、登录状态、能力与权限说明，可随时重新探测；已就绪的运行方式可以一键“用 Claude Code 招募同事”等，招募弹窗自动预选该运行方式，不需要改配置文件。
 - **任务与独立工作树**：任务挂上任务板后，开工时自动创建 `oah/<任务号>-<短id>` 分支和独立 Git worktree。多个同事不会在同一棵树上写文件。
@@ -155,7 +155,7 @@ pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 ```text
 server/         本地 daemon：SQLite、Git 工作树、运行器（DSH/Claude/Codex/彩排）、SSE
 shared/         物种与接口类型（前后端共用）
-src/            林地同事的界面
+src/            林地的界面
   components/   动物画像（原创 SVG）、侧栏、任务卡、正文渲染等
   pages/        栖息地 / 任务板 / 任务详情 / 归档架 / 用量账本 / 岗位图鉴 / 同事档案
   dialogs/      连接仓库、招募、安排任务、编辑任务、岗位编辑、调整工牌

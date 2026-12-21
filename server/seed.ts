@@ -180,7 +180,7 @@ export function ensureDemoProject(db: DB, dir: string): void {
   const git = (...args: string[]) => {
     const r = spawnSync(
       'git',
-      ['-c', 'user.name=林地同事', '-c', 'user.email=woodland@local', ...args],
+    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', ...args],
       { cwd: dest, encoding: 'utf8', windowsHide: true },
     );
     if (r.status !== 0) throw new Error(`初始化示例项目失败：${(r.stderr || r.stdout || '').trim()}`);

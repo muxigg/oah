@@ -1,9 +1,9 @@
 {
-  "name": "woodland-crew",
+  "name": "woodland",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "林地同事 — 一个自用、本地优先的多 Agent 团队工作台",
+  "description": "林地 — 一个自用、本地优先的多 Agent 团队工作台",
   "engines": {
     "node": ">=24"
   },
