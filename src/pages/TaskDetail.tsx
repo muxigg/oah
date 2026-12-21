@@ -37,6 +37,7 @@ import { SPECIES } from '../../shared/species';
 import { acceptanceItems } from '../../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff, type DiffLineAnchor } from '../../shared/diff-view';
 import { buildDeliverySummary } from '../../shared/delivery-summary';
+import { diagnoseRunFailure } from '../../shared/run-diagnosis';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useProjectBundle, useTaskDetail } from '../data';
 import { useUi } from '../ui-context';
@@ -443,11 +444,26 @@ function RunCard({
 }) {
   const [expanded, setExpanded] = useState(latest);
   const [showProcess, setShowProcess] = useState(run.status === 'running' || run.status === 'failed');
+  const [now, setNow] = useState(() => Date.now());
   const isLive = run.status === 'running' || run.status === 'queued';
+  useEffect(() => {
+    if (!isLive) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isLive, run.id]);
   const processEvents = run.events.filter(
     (event) => !(event.kind === 'assistant' && run.summary.trim() && event.text.trim() === run.summary.trim()),
   );
   const species = role ? SPECIES[role.species] : null;
+  const toolEvents = run.events.filter((event) => event.kind === 'tool');
+  const assistantEvents = run.events.filter((event) => event.kind === 'assistant');
+  const errorEvents = run.events.filter((event) => event.kind === 'error');
+  const lastTool = toolEvents[toolEvents.length - 1];
+  const lastToolPreview = lastTool ? (lastTool.text.split('\n')[0] || lastTool.title).slice(0, 82) : '';
+  const liveElapsed =
+    isLive && run.status === 'running' && run.startedAt ? Math.max(0, now - new Date(run.startedAt).getTime()) : null;
+  const diagnosis = run.status === 'failed' ? diagnoseRunFailure(run.error) : null;
   return (
     <article className={`run-card run-card-${run.status} ${isLive ? 'run-card-live' : ''}`}>
       <header className="run-head">
@@ -461,7 +477,11 @@ function RunCard({
           </time>
         </button>
         <div className="run-head-side">
-          {run.durationMs ? <span>{formatDuration(run.durationMs)}</span> : null}
+          {liveElapsed !== null ? (
+            <span className="run-live-elapsed">已进行 {formatDuration(liveElapsed)}</span>
+          ) : run.durationMs ? (
+            <span>{formatDuration(run.durationMs)}</span>
+          ) : null}
           {run.costUsd !== null && run.costUsd !== undefined ? <span>{formatCost(run.costUsd)}</span> : null}
           <button
             type="button"
@@ -481,6 +501,16 @@ function RunCard({
               <span>{run.status === 'queued' ? '正在准备这一轮工作…' : '正在工作。新的记录会随着进展出现在这里。'}</span>
             </div>
           ) : null}
+          {run.events.length > 0 ? (
+            <div className="run-activity-strip">
+              <span><Terminal size={12} /> {toolEvents.length} 次工具</span>
+              <span><MessageSquareText size={12} /> {assistantEvents.length} 条发言</span>
+              {errorEvents.length > 0 ? <span className="is-error"><AlertCircle size={12} /> {errorEvents.length} 个错误</span> : null}
+              {isLive && lastTool ? (
+                <span className="run-activity-last">最近动作：{lastTool.title || '工具'} · {lastToolPreview}</span>
+              ) : null}
+            </div>
+          ) : null}
           {run.trigger === 'feedback' && run.feedback ? (
             <blockquote className="run-feedback">
               <span>护林人的意见</span>
@@ -493,6 +523,18 @@ function RunCard({
               <div>
                 <strong>这一轮没有完成</strong>
                 <p>{run.error || '进程没有返回更详细的原因。展开工作过程看看发生了什么。'}</p>
+                {diagnosis ? (
+                  <div className="run-diagnosis">
+                    <Wrench size={14} />
+                    <div>
+                      <strong>{diagnosis.title}</strong>
+                      <p>{diagnosis.detail}</p>
+                      <ul>
+                        {diagnosis.suggestions.map((suggestion) => <li key={suggestion}>{suggestion}</li>)}
+                      </ul>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : null}

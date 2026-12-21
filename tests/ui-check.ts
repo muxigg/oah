@@ -171,6 +171,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     const processToggle = page.locator('.run-process-toggle');
     if ((await processToggle.getAttribute('aria-expanded')) !== 'true') await processToggle.click();
     await page.locator('.process-tool').first().waitFor();
+    await page.locator('.run-activity-strip').first().waitFor();
+    assert.match(await page.locator('.run-activity-strip').first().innerText(), /次工具/);
     assert.match(await page.locator('.task-hero .task-actions').innerText(), /验收通过并合并/);
     await waitFor('browser notifications for awaiting review and budget', async () =>
       await page.evaluate(() => {
