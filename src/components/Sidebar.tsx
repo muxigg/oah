@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Settings2, TreePine } from 'lucide-react';
+import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
@@ -12,6 +12,7 @@ const NAV = [
   { to: '/runtimes', label: '运行方式', hint: '工具与连接', icon: Plug, end: false },
   { to: '/backups', label: '备份与恢复', hint: '数据与快照', icon: DatabaseBackup, end: false },
   { to: '/settings', label: '项目设置', hint: '测试与命令', icon: Settings2, end: false },
+  { to: '/diagnostics', label: '系统诊断', hint: '环境与检查', icon: Activity, end: false },
   { to: '/roles', label: '角色图鉴', hint: '林地岗位志', icon: BookOpen, end: false },
 ];
 
@@ -116,6 +117,7 @@ export function Sidebar() {
                             location.pathname.startsWith('/runtimes') ||
                             location.pathname.startsWith('/backups') ||
                             location.pathname.startsWith('/settings') ||
+                            location.pathname.startsWith('/diagnostics') ||
                             /^\/tasks\/.+/.test(location.pathname)
                           ) {
                             navigate('/');

@@ -895,3 +895,23 @@ test('行内意见绑定到具体差异行，退回重做后由新一轮接管',
   const blockedAdd = await api('POST', `/api/tasks/${task.id}/review-comments`, { ...secondAnchor, body: '不能再写了。' }, 409);
   assert.match(blockedAdd.error, /待验收/);
 });
+
+test('系统诊断汇总 Node、运行方式、数据库、备份、WSL 与磁盘状态', async () => {
+  const report = await api('GET', '/api/diagnostics');
+  assert.equal(report.nodeVersion, process.version);
+  assert.ok(report.generatedAt);
+  assert.ok(report.dataDir);
+  const ids = report.checks.map((check: any) => check.id);
+  for (const id of ['node', 'runtime-dsh', 'runtime-claude', 'database', 'backups', 'data-dir', 'disk', 'wsl-node', 'wsl-pnpm']) {
+    assert.ok(ids.includes(id), `diagnostics should include ${id}`);
+  }
+  assert.equal(report.checks.find((check: any) => check.id === 'node').status, 'ok');
+  assert.equal(report.checks.find((check: any) => check.id === 'database').status, 'ok');
+  assert.equal(report.checks.find((check: any) => check.id === 'runtime-dsh').status, 'ok');
+  assert.ok(['ok', 'warn', 'info'].includes(report.checks.find((check: any) => check.id === 'wsl-node').status));
+  for (const check of report.checks) {
+    assert.ok(check.label);
+    assert.ok(check.detail);
+    assert.ok(['ok', 'warn', 'error', 'info'].includes(check.status));
+  }
+});

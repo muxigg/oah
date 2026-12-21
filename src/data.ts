@@ -5,6 +5,7 @@ import type {
   AgentDetail,
   BackupsReport,
   Bootstrap,
+  DiagnosticsReport,
   ProjectBundle,
   RuntimeInfo,
   TaskDetail,
@@ -69,6 +70,14 @@ export function useWorkspaces(projectId: string | null) {
     queryKey: ['workspaces', projectId],
     queryFn: () => api<WorkspaceReport>('GET', `/api/projects/${projectId}/workspaces`),
     enabled: Boolean(projectId),
+    staleTime: 5_000,
+  });
+}
+
+export function useDiagnostics() {
+  return useQuery({
+    queryKey: ['diagnostics'],
+    queryFn: () => api<DiagnosticsReport>('GET', '/api/diagnostics'),
     staleTime: 5_000,
   });
 }

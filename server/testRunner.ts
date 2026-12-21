@@ -95,7 +95,7 @@ function collectProcess(child: ChildProcess, timeoutMs: number, onTimeout: () =>
   });
 }
 
-function toWslPath(winPath: string): string | null {
+export function toWslPath(winPath: string): string | null {
   const resolved = path.resolve(winPath);
   const match = /^([a-zA-Z]):[\\/](.*)$/.exec(resolved);
   if (!match) return null;

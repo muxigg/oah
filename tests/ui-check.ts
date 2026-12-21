@@ -420,8 +420,21 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     const finalBackups = await (await fetch(`${base}/api/backups`)).json();
     assert.ok(finalBackups.backups.some((backup: any) => backup.kind === 'manual'));
 
+    log('System diagnostics page shows environment checks');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^系统诊断/ }).click();
+    await page.waitForURL(`${base}/diagnostics`);
+    await page.locator('.diagnostic-card').first().waitFor({ timeout: 15_000 });
+    assert.ok((await page.locator('.diagnostic-card').count()) >= 7);
+    const diagnosticsText = await page.locator('.diagnostics-page').innerText();
+    assert.match(diagnosticsText, /Windows Node/);
+    assert.match(diagnosticsText, /SQLite 数据库/);
+    assert.match(diagnosticsText, /WSL/);
+    await page.getByRole('button', { name: /重新检查/ }).click();
+    await page.getByRole('button', { name: /重新检查/ }).waitFor({ timeout: 15_000 });
+    assert.match(await page.locator('.diagnostics-summary').innerText(), /正常|留意|处理/);
+
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
-    console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore.');
+    console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');
   } catch (error) {
     failed = true;
     console.error('\nUI walkthrough failed:', error);

@@ -174,6 +174,24 @@ export interface BackupsReport {
   preRestoreRetention: number;
 }
 
+export type DiagnosticStatus = 'ok' | 'warn' | 'error' | 'info';
+
+export interface DiagnosticCheck {
+  id: string;
+  label: string;
+  status: DiagnosticStatus;
+  detail: string;
+}
+
+export interface DiagnosticsReport {
+  generatedAt: string;
+  appVersion: string;
+  nodeVersion: string;
+  platform: string;
+  dataDir: string;
+  checks: DiagnosticCheck[];
+}
+
 export interface TaskSummary extends Task {
   latestRun: Run | null;
   runCount: number;

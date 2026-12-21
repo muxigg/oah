@@ -19,6 +19,18 @@ if [ "${1:-}" = "--check" ]; then
   exit $?
 fi
 
+if [ "${1:-}" = "--check-pnpm" ]; then
+  node_dir="${2:-}"
+  [ -n "$node_dir" ] || node_dir="$default_node_dir"
+  if [ ! -x "$node_dir/bin/pnpm" ]; then
+    echo "oah-wsl: pnpm not found in $node_dir/bin" >&2
+    exit 87
+  fi
+  export PATH="$node_dir/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  "$node_dir/bin/pnpm" --version
+  exit $?
+fi
+
 src="${1:-}"
 node_dir="${2:-}"
 [ -n "$node_dir" ] || node_dir="$default_node_dir"

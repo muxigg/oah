@@ -44,6 +44,7 @@ import {
   startDailyBackupSchedule,
 } from './backups';
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
+import { getDiagnostics } from './diagnostics';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -157,6 +158,10 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/runtimes', async (req, res) => {
   res.json(await probeRuntimes(req.query.refresh === '1'));
+});
+
+app.get('/api/diagnostics', async (_req, res) => {
+  res.json(await getDiagnostics(db, dir));
 });
 
 app.get('/api/bootstrap', async (_req, res) => {
