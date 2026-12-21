@@ -3,6 +3,7 @@ import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, 
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
+import { NotificationToggle } from './NotificationToggle';
 
 const NAV = [
   { to: '/', label: '栖息地', hint: '今日的林地', icon: Home, end: true },
@@ -140,6 +141,7 @@ export function Sidebar() {
         </div>
 
         <div className="sidebar-foot">
+          <NotificationToggle />
           <div className="local-status">
             <span className="local-pulse" />
             <span>

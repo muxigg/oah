@@ -92,6 +92,19 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
 
     browser = await chromium.launch({ executablePath: EDGE, headless: true });
     const page: Page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.addInitScript(`
+      window.__browserNotifications = [];
+      class NotificationSpy {
+        static permission = 'granted';
+        onclick = null;
+        constructor(title, options) {
+          window.__browserNotifications.push({ title, body: (options && options.body) || '', tag: (options && options.tag) || '' });
+        }
+        close() {}
+        static requestPermission() { return Promise.resolve('granted'); }
+      }
+      Object.defineProperty(window, 'Notification', { value: NotificationSpy, configurable: true });
+    `);
     const browserErrors: string[] = [];
     page.on('pageerror', (error) => browserErrors.push(String(error)));
     page.on('console', (msg) => {
@@ -125,6 +138,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     log('Back to habitat; create a task from the dashboard');
     await page.locator('.sidebar-nav').getByRole('link', { name: /^栖息地/ }).click();
     await page.waitForURL(`${base}/`);
+    await page.getByRole('button', { name: '开启浏览器通知' }).click();
+    await waitFor('browser notifications enabled', async () =>
+      await page.evaluate(() => window.localStorage.getItem('woodland:browser-notifications') === '1'),
+    );
+    const budgetProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+    await fetch(`${base}/api/projects/${budgetProject.id}/budget`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ budgetRuns: 1, budgetTokens: null, budgetCostUsd: null }),
+    });
     await page.getByRole('button', { name: '安排一项新任务' }).click();
     await page.getByRole('dialog').waitFor();
     await page.getByLabel('要做什么').fill('我的第一项彩排任务');
@@ -148,6 +171,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     if ((await processToggle.getAttribute('aria-expanded')) !== 'true') await processToggle.click();
     await page.locator('.process-tool').first().waitFor();
     assert.match(await page.locator('.task-hero .task-actions').innerText(), /验收通过并合并/);
+    await waitFor('browser notifications for awaiting review and budget', async () =>
+      await page.evaluate(() => {
+        const notes = (window as any).__browserNotifications as Array<{ title: string; body: string }>;
+        return notes.some((note) => note.title === '交付等你验收' && note.body.includes('我的第一项彩排任务'))
+          && notes.some((note) => note.title.includes('预算提醒') && note.body.includes('运行轮次'));
+      }),
+    );
     await page.waitForTimeout(900);
     await page.screenshot({ path: path.join(outDir, 'ui-task-review.png'), fullPage: true });
 

@@ -18,6 +18,8 @@ import RuntimesPage from './pages/Runtimes';
 import BackupsPage from './pages/Backups';
 import ProjectSettingsPage from './pages/ProjectSettings';
 import DiagnosticsPage from './pages/Diagnostics';
+import NotificationWatcher from './components/NotificationWatcher';
+import { SERVER_EVENT } from './notifications';
 
 const STORAGE_KEY = 'woodland:project';
 const LEGACY_STORAGE_KEY = 'woodland-crew:project';
@@ -138,7 +140,13 @@ export default function App() {
   useEffect(() => {
     const source = new EventSource('/api/stream');
     let timer: number | undefined;
-    source.onmessage = () => {
+    source.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        window.dispatchEvent(new CustomEvent(SERVER_EVENT, { detail: data }));
+      } catch {
+        /* malformed heartbeat or event: ignore for notifications */
+      }
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         queryClient.invalidateQueries();
@@ -192,6 +200,7 @@ export default function App() {
           </Routes>
         </main>
       </div>
+      <NotificationWatcher />
       <DialogHost />
       <ToastStack items={toasts} dismiss={dismissToast} />
     </UiContext.Provider>

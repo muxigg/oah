@@ -9050,3 +9050,46 @@ svg {
     flex-direction: column;
   }
 }
+
+/* ---------------------------- browser notifications ------------------------- */
+
+.notification-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  color: rgba(245, 234, 211, 0.62);
+  text-align: left;
+  border: 1px solid rgba(236, 224, 200, 0.16);
+  border-radius: 9px;
+  background: rgba(255, 248, 232, 0.04);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.notification-toggle:hover:not(:disabled) {
+  color: rgba(245, 234, 211, 0.86);
+  border-color: rgba(236, 224, 200, 0.3);
+  background: rgba(255, 248, 232, 0.08);
+}
+
+.notification-toggle.is-on {
+  color: #d6e6bf;
+  border-color: rgba(173, 200, 137, 0.36);
+  background: rgba(173, 200, 137, 0.12);
+}
+
+.notification-toggle:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.notification-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
