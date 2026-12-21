@@ -129,6 +129,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.locator('.getting-started').waitFor();
     assert.equal(await page.locator('.getting-started-steps > li').count(), 4);
     assert.match(await page.locator('.getting-started').innerText(), /新手路线/);
+    assert.equal(await page.locator('.badge-section .badge-card').count(), 6);
     await page.screenshot({ path: path.join(outDir, 'ui-onboarding.png'), fullPage: true });
 
     log('Hire a beaver using the rehearsal runtime');
@@ -315,6 +316,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.match(monthlyCard, /100%/);
     assert.match(monthlyCard, /最近交付/);
     await page.screenshot({ path: path.join(outDir, 'ui-agent-monthly.png'), fullPage: true });
+    await page.locator('.agent-badges-panel .badge-card.is-earned').first().waitFor({ timeout: 15_000 });
+    assert.equal(await page.locator('.agent-badges-panel .badge-card').count(), 5);
+    assert.match(await page.locator('.agent-badges-panel').innerText(), /第一枚果实/);
+    await page.screenshot({ path: path.join(outDir, 'ui-badges.png'), fullPage: true });
     await page.keyboard.press('Control+K');
     await page.locator('.command-palette').waitFor();
     await page.getByLabel('搜索跳转目标').fill('T-001');

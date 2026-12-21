@@ -305,6 +305,33 @@
   background: rgba(236, 222, 198, 0.08);
 }
 
+:root[data-theme="night"] :is(.badge-card, .badge-section-count) {
+  color: var(--ink-2);
+  border-color: var(--line);
+  background: var(--night-surface-soft);
+}
+
+:root[data-theme="night"] .badge-card.is-earned {
+  background: var(--night-amber);
+  border-color: rgba(214, 181, 115, 0.3);
+}
+
+:root[data-theme="night"] .badge-stamp {
+  color: var(--muted);
+  border-color: var(--line-strong);
+  background: rgba(236, 222, 198, 0.06);
+}
+
+:root[data-theme="night"] .badge-card.is-earned .badge-stamp {
+  color: #f1d69d;
+  border-color: #816b44;
+  background: radial-gradient(circle at 35% 30%, #6b5635, #3b2f1f);
+}
+
+:root[data-theme="night"] .badge-earned-mark {
+  color: var(--gold);
+}
+
 .theme-switcher {
   display: flex;
   align-items: center;

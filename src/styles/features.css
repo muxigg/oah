@@ -1,4 +1,4 @@
-﻿/* --------------------------- acceptance checklist --------------------------- */
+/* --------------------------- acceptance checklist --------------------------- */
 
 .acceptance-progress {
   margin: 2px 0 6px;
@@ -1473,6 +1473,146 @@
 @media (max-width: 760px) {
   .empty-onboarding-steps,
   .getting-started-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------- badges ---------------------------------- */
+
+.badge-section {
+  margin-top: 26px;
+}
+
+.badge-section-count {
+  flex: none;
+  padding: 5px 10px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: rgba(255, 253, 247, 0.3);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.badge-wall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.badge-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 13px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.3);
+  opacity: 0.68;
+}
+
+.badge-card.is-earned {
+  opacity: 1;
+  border-color: rgba(170, 119, 42, 0.3);
+  background: rgba(246, 233, 203, 0.45);
+}
+
+.badge-stamp {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+  border: 1px dashed var(--line-strong);
+  border-radius: 50%;
+  background: rgba(236, 240, 224, 0.5);
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.badge-card.is-earned .badge-stamp {
+  color: #6c4e22;
+  border: 1px solid #c49a4a;
+  background: radial-gradient(circle at 35% 30%, #fff5d9, #e7c582);
+  box-shadow: 0 2px 7px rgba(120, 86, 32, 0.16);
+}
+
+.badge-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.badge-copy strong {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.badge-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.badge-earned-mark {
+  display: inline-block;
+  margin-top: 5px;
+  color: #7e5e2a;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.badge-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(73, 87, 74, 0.12);
+}
+
+.badge-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--moss-light);
+}
+
+.agent-badges-panel {
+  padding: 20px 22px;
+}
+
+.agent-badges-panel .panel-heading {
+  margin-bottom: 8px;
+}
+
+.agent-badges-panel .badge-wall {
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+
+.agent-badges-panel .badge-card {
+  padding: 10px 11px;
+}
+
+@media (max-width: 900px) {
+  .badge-wall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .badge-wall {
     grid-template-columns: 1fr;
   }
 }

@@ -10,6 +10,8 @@ import { formatCost, formatDate, formatDuration, runtimeModelLabel, runtimeShort
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { TaskRow } from '../components/TaskCard';
 import { Prose } from '../components/Prose';
+import { BadgeWall } from '../components/BadgeWall';
+import { CREW_BADGES, evaluateBadges } from '../../shared/badges';
 
 export default function AgentProfile() {
   const { agentId } = useParams();
@@ -28,6 +30,7 @@ export default function AgentProfile() {
     };
   }, []);
   const usageQuery = useUsageReport(detailQuery.data?.project.id ?? null, monthRange);
+  const lifetimeUsageQuery = useUsageReport(detailQuery.data?.project.id ?? null);
   useDocumentTitle(detailQuery.data ? `${detailQuery.data.agent.name} · ${detailQuery.data.role.title}` : '同事档案');
 
   if (detailQuery.isLoading) {
@@ -61,6 +64,14 @@ export default function AgentProfile() {
     .filter((task) => task.status === 'done')
     .sort((a, b) => new Date(b.completedAt || b.updatedAt).getTime() - new Date(a.completedAt || a.updatedAt).getTime())
     .slice(0, 3);
+  const lifetimeStats = lifetimeUsageQuery.data?.byAgent.find((item) => item.agentId === agent.id);
+  const crewBadges = evaluateBadges(CREW_BADGES, {
+    doneTasks: stats.done,
+    activeAgents: 0,
+    totalRuns: lifetimeStats?.runs ?? 0,
+    succeededRuns: lifetimeStats?.succeeded ?? 0,
+    totalTokens: lifetimeStats?.totalTokens ?? 0,
+  });
 
   async function retireAgent() {
     const confirmed = window.confirm(
@@ -287,6 +298,17 @@ export default function AgentProfile() {
                 ))}
               </div>
             ) : null}
+          </section>
+
+          <section className="paper-sheet agent-badges-panel">
+            <div className="panel-heading">
+              <div>
+                <div className="eyebrow">FIELD HONORS · 林地徽章</div>
+                <h2>它收集的徽章</h2>
+              </div>
+              <span className="badge-section-count">{crewBadges.filter((badge) => badge.earned).length} / {crewBadges.length} 已获得</span>
+            </div>
+            <BadgeWall badges={crewBadges} />
           </section>
 
           <section className="paper-sheet agent-card-note">

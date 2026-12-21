@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api, errorMessage } from '../api';
 import type { Activity, Agent, Role, TaskSummary } from '../../shared/types';
-import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
+import { useBootstrap, useDocumentTitle, useProjectBundle, useUsageReport } from '../data';
 import { useUi } from '../ui-context';
 import { agentNow, roleForAgent } from '../lib/agents';
 import { formatDate, greeting, taskStatusOrder, timeAgo } from '../lib/format';
@@ -30,6 +30,8 @@ import { TaskRow } from '../components/TaskCard';
 import { FieldStamp, SproutMark } from '../components/FieldStamp';
 import { AnimalGlyph } from '../components/AnimalPortrait';
 import { ContourBackdrop } from '../components/FieldStamp';
+import { BadgeWall } from '../components/BadgeWall';
+import { TEAM_BADGES, evaluateBadges } from '../../shared/badges';
 
 function PageSkeleton() {
   return (
@@ -243,6 +245,7 @@ export default function Dashboard() {
   const bootstrap = useBootstrap();
   const { currentProjectId, openDialog } = useUi();
   const bundle = useProjectBundle(currentProjectId);
+  const usageQuery = useUsageReport(currentProjectId);
 
   if (!currentProjectId && !bootstrap.isLoading) return <EmptyHabitat />;
   if (bootstrap.isLoading || bundle.isLoading) return <PageSkeleton />;
@@ -264,6 +267,13 @@ export default function Dashboard() {
   const awaiting = tasks.filter((t) => t.status === 'awaiting_review');
   const done = tasks.filter((t) => t.status === 'done');
   const blocked = tasks.filter((t) => t.status === 'blocked');
+  const teamBadges = evaluateBadges(TEAM_BADGES, {
+    doneTasks: done.length,
+    activeAgents: activeAgents.length,
+    totalRuns: usageQuery.data?.totals.runs ?? 0,
+    succeededRuns: usageQuery.data?.totals.succeeded ?? 0,
+    totalTokens: usageQuery.data?.totals.totalTokens ?? 0,
+  });
   const openTasks = tasks
     .filter((t) => t.status !== 'done')
     .sort((a, b) => taskStatusOrder(a.status) - taskStatusOrder(b.status) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -381,6 +391,18 @@ export default function Dashboard() {
             <RecruitCard onClick={() => openDialog({ type: 'hire' })} />
           </div>
         )}
+      </section>
+
+      <section className="section badge-section reveal reveal-delay-2">
+        <div className="section-head">
+          <div>
+            <div className="eyebrow">FIELD HONORS · 林地徽章</div>
+            <h2 className="section-title">时间会给认真留下印章</h2>
+            <p className="section-sub">每枚徽章都来自真实的验收、运行和用量记录；还没点亮的是下一段路。</p>
+          </div>
+          <span className="badge-section-count">{teamBadges.filter((badge) => badge.earned).length} / {teamBadges.length} 已获得</span>
+        </div>
+        <BadgeWall badges={teamBadges} />
       </section>
 
       <div className="dashboard-lower reveal reveal-delay-3">
