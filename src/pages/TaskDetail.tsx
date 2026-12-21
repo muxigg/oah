@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import type { Agent, Project, Role, Run, RunEvent, Task, TaskDetail, TaskDiff, TaskSummary } from '../../shared/types';
 import { SPECIES } from '../../shared/species';
+import { acceptanceItems } from '../../shared/checklist';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useProjectBundle, useTaskDetail } from '../data';
 import { useUi } from '../ui-context';
@@ -527,6 +528,13 @@ export default function TaskDetailPage() {
   const unmetDependencies = dependencies.filter((candidate) => candidate.status !== 'done');
   const hasUnmetDependencies = unmetDependencies.length > 0;
   const isArchived = Boolean(task.archivedAt);
+  const acceptanceList = acceptanceItems(task.acceptance);
+  const checkedAcceptance = new Set(
+    task.acceptanceChecks.filter((index) => Number.isInteger(index) && index >= 0 && index < acceptanceList.length),
+  );
+  const uncheckedCriteria = acceptanceList
+    .map((text, index) => ({ text, index }))
+    .filter((item) => !checkedAcceptance.has(item.index));
   const autoStartCandidates =
     task.status === 'awaiting_review'
       ? activeTasks.filter(
@@ -597,6 +605,27 @@ export default function TaskDetailPage() {
       },
       `已把这项任务交给 ${picked?.name || '同事'}，开工了。`,
     );
+  }
+
+  async function toggleAcceptance(index: number) {
+    if (busy !== null) return;
+    const next = new Set(checkedAcceptance);
+    if (next.has(index)) next.delete(index);
+    else next.add(index);
+    await act(
+      'acceptance',
+      () => api('PATCH', `/api/tasks/${task.id}/acceptance-checks`, { checked: [...next].sort((a, b) => a - b) }),
+    );
+  }
+
+  function draftFeedbackFromUnchecked() {
+    const additions = uncheckedCriteria.map((item) => `- 尚未满足：${item.text}`);
+    if (additions.length === 0) return;
+    setFeedback((current) => {
+      const missing = additions.filter((line) => !current.includes(line));
+      return [current.trim(), ...missing].filter(Boolean).join('\n');
+    });
+    setFeedbackOpen(true);
   }
   async function handleArchive() {
     await act('archive', () => api('POST', `/api/tasks/${task.id}/archive`, {}), `已把「${task.code}」收进归档。`);
@@ -781,6 +810,12 @@ export default function TaskDetailPage() {
             </div>
             <button type="button" className="text-button" onClick={() => setFeedbackOpen(false)}>收起</button>
           </div>
+          {uncheckedCriteria.length > 0 ? (
+            <div className="feedback-draft-row">
+              <span>还有 {uncheckedCriteria.length} 项验收标准没有勾选。</span>
+              <button type="button" className="text-button" onClick={draftFeedbackFromUnchecked}>写进修改意见</button>
+            </div>
+          ) : null}
           <textarea
             className="field-textarea feedback-textarea"
             value={feedback}
@@ -834,7 +869,45 @@ export default function TaskDetailPage() {
                 <span>做到这些，才算完成</span>
               </div>
               {task.acceptance.trim() ? (
-                <Prose text={task.acceptance} />
+                task.status === 'awaiting_review' && !isArchived ? (
+                  <div className="acceptance-checklist-wrap">
+                    <div className="acceptance-progress">
+                      已勾选 {checkedAcceptance.size} / {acceptanceList.length} 项
+                    </div>
+                    <div className="acceptance-checklist" role="group" aria-label="验收清单">
+                      {acceptanceList.map((criterion, index) => (
+                        <label key={index} className={`acceptance-check ${checkedAcceptance.has(index) ? 'is-checked' : ''}`}>
+                          <input
+                            type="checkbox"
+                            className="acceptance-check-input"
+                            checked={checkedAcceptance.has(index)}
+                            disabled={busy !== null}
+                            onChange={() => void toggleAcceptance(index)}
+                          />
+                          <span>{criterion}</span>
+                        </label>
+                      ))}
+                    </div>
+                    {uncheckedCriteria.length > 0 ? (
+                      <button type="button" className="text-button acceptance-draft-button" onClick={draftFeedbackFromUnchecked}>
+                        把未勾选的 {uncheckedCriteria.length} 项写进修改意见
+                      </button>
+                    ) : (
+                      <p className="acceptance-all-checked">全部验收标准都已勾选。</p>
+                    )}
+                  </div>
+                ) : task.status === 'done' && checkedAcceptance.size > 0 ? (
+                  <ul className="acceptance-readonly" aria-label="验收记录">
+                    {acceptanceList.map((criterion, index) => (
+                      <li key={index} className={checkedAcceptance.has(index) ? 'is-checked' : ''}>
+                        <span className="acceptance-readonly-mark">{checkedAcceptance.has(index) ? <Check size={13} /> : null}</span>
+                        <span>{criterion}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <Prose text={task.acceptance} />
+                )
               ) : (
                 <p className="muted-note">还没有写验收标准。交付时请说明验证依据；你也可以先验收交付说明。</p>
               )}

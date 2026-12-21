@@ -216,7 +216,9 @@ export class RunManager {
       )
       .run(runId, task.id, agent.id, agent.runtime, seq, kind, prompt, kind === 'feedback' ? feedbackText.trim() : '', stamp);
     const run = getRun(this.db, runId)!;
-    this.db.prepare("UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ?").run(stamp, task.id);
+    this.db
+      .prepare("UPDATE tasks SET status = 'in_progress', acceptance_checks = '[]', updated_at = ? WHERE id = ?")
+      .run(stamp, task.id);
 
     if (kind === 'feedback') {
       addActivity(this.db, project.id, 'feedback', `护林人给「${task.title}」留了修改意见，${agent.name} 继续处理。`, {

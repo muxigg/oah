@@ -78,6 +78,7 @@ export function openDatabase(dir: string): DB {
       title TEXT NOT NULL,
       brief TEXT NOT NULL,
       acceptance TEXT NOT NULL DEFAULT '',
+      acceptance_checks TEXT NOT NULL DEFAULT '[]',
       assignee_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
       priority TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'todo',
@@ -180,6 +181,9 @@ export function openDatabase(dir: string): DB {
   if (!taskColumns.some((column) => column.name === 'archived_at')) {
     db.exec('ALTER TABLE tasks ADD COLUMN archived_at TEXT');
   }
+  if (!taskColumns.some((column) => column.name === 'acceptance_checks')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN acceptance_checks TEXT NOT NULL DEFAULT '[]'");
+  }
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];
   if (!agentColumns.some((column) => column.name === 'retired_at')) {
     db.exec('ALTER TABLE agents ADD COLUMN retired_at TEXT');
@@ -279,6 +283,16 @@ export function mapTask(r: any): Task {
     title: r.title,
     brief: r.brief,
     acceptance: r.acceptance,
+    acceptanceChecks: (() => {
+      try {
+        const parsed = JSON.parse(r.acceptance_checks || '[]');
+        return Array.isArray(parsed)
+          ? parsed.filter((value: unknown) => Number.isInteger(value) && (value as number) >= 0)
+          : [];
+      } catch {
+        return [];
+      }
+    })(),
     assigneeAgentId: r.assignee_agent_id ?? null,
     priority: r.priority as Priority,
     status: r.status,

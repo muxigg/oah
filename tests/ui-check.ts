@@ -151,9 +151,30 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.waitForTimeout(900);
     await page.screenshot({ path: path.join(outDir, 'ui-task-review.png'), fullPage: true });
 
+    log('Check and uncheck the acceptance checklist');
+    const acceptanceCheck = page.getByRole('checkbox', { name: /在 docs\/crew-notes\/T-001.md 留下一份交付记录/ });
+    await acceptanceCheck.waitFor();
+    await acceptanceCheck.click();
+    await waitFor('acceptance check persisted', async () => {
+      const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+      return current.task.acceptanceChecks.length === 1 && current.task.acceptanceChecks[0] === 0;
+    });
+    await waitFor('checked checkbox rendered', async () => await acceptanceCheck.isChecked());
+    await acceptanceCheck.click();
+    await waitFor('acceptance check cleared', async () => {
+      const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+      return current.task.acceptanceChecks.length === 0;
+    });
+    await page.getByRole('button', { name: /把未勾选的 1 项写进修改意见/ }).waitFor();
+
     log('Return the task with feedback; a second round runs and finishes');
     await page.getByRole('button', { name: '退回修改' }).click();
     await page.locator('.feedback-textarea').fill('请把说明再写详细一点。');
+    await page.getByRole('button', { name: /把未勾选的 1 项写进修改意见/ }).click();
+    await waitFor('unchecked acceptance drafted into feedback', async () => {
+      const value = await page.locator('.feedback-textarea').inputValue();
+      return value.includes('请把说明再写详细一点。') && value.includes('尚未满足：在 docs/crew-notes/T-001.md 留下一份交付记录');
+    });
     await page.getByRole('button', { name: /交回修改/ }).click();
     await waitFor('second round completed', async () => {
       return await page.evaluate(() => {
@@ -164,10 +185,19 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       });
     }, 15_000);
     assert.match(await page.locator('.run-card').first().innerText(), /第 02 轮/);
+    const afterFeedback = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+    assert.deepEqual(afterFeedback.task.acceptanceChecks, []);
+    const secondCheck = page.getByRole('checkbox', { name: /在 docs\/crew-notes\/T-001.md 留下一份交付记录/ });
+    await secondCheck.click();
+    await waitFor('second-round acceptance check persisted', async () => {
+      const current = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
+      return current.task.acceptanceChecks.length === 1 && current.task.acceptanceChecks[0] === 0;
+    });
 
     log('Approve & merge; confirm task is done and the file reached main');
     await page.getByRole('button', { name: '验收通过并合并' }).click();
     await page.locator('.task-done-stamp').waitFor({ timeout: 15_000 });
+    await page.locator('.acceptance-readonly li.is-checked').waitFor();
     const taskAfter = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
     assert.equal(taskAfter.task.status, 'done');
     assert.ok(taskAfter.task.mergeCommit);

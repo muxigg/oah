@@ -799,3 +799,43 @@ test('可以查看工作树占用并清理已验收工作树，历史差异仍�
   const again = await api('POST', `/api/projects/${project.id}/workspaces/cleanup`, {});
   assert.equal(again.cleaned.length, 0);
 });
+
+test('验收清单可以逐项勾选，修改标准或重新开工后会重置', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const worker = bundle.agents.find((agent: any) => agent.runtime === 'demo' && !agent.retiredAt);
+  assert.ok(worker, 'a demo worker should be available');
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '验收清单勾选测试',
+    acceptance: '第一条可勾选\n- 第二条可勾选\n3. 第三条可勾选',
+    assigneeAgentId: worker.id,
+  }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  await waitFor('验收清单测试任务待验收', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  let detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.deepEqual(detail.task.acceptanceChecks, []);
+  const marked = await api('PATCH', `/api/tasks/${task.id}/acceptance-checks`, { checked: [2, 0, 0, 99] });
+  assert.deepEqual(marked.acceptanceChecks, [0, 2]);
+  detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.deepEqual(detail.task.acceptanceChecks, [0, 2]);
+
+  const edited = await api('PATCH', `/api/tasks/${task.id}`, { acceptance: '新的标准 A\n新的标准 B' });
+  assert.deepEqual(edited.acceptanceChecks, []);
+  await api('PATCH', `/api/tasks/${task.id}/acceptance-checks`, { checked: [1] });
+  await api('POST', `/api/tasks/${task.id}/feedback`, { message: '请按新标准重做。' }, 202);
+  await waitFor('验收清单测试第二轮待验收', async () => {
+    const current = await api('GET', `/api/tasks/${task.id}`);
+    return current.task.status === 'awaiting_review' && current.runs.length === 2 ? current : null;
+  });
+  detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.deepEqual(detail.task.acceptanceChecks, []);
+  await api('PATCH', `/api/tasks/${task.id}/acceptance-checks`, { checked: [1, 0] });
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+  detail = await api('GET', `/api/tasks/${task.id}`);
+  assert.equal(detail.task.status, 'done');
+  assert.deepEqual(detail.task.acceptanceChecks, [0, 1]);
+});

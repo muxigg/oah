@@ -4,7 +4,7 @@
 
 ![林地首页](docs/previews/overview.png)
 
-更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png) · [项目设置](docs/previews/project-settings.png) · [工作树与磁盘清理](docs/previews/workspace-cleanup.png)
+更多预览：[任务板](docs/previews/task-board.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [验收清单](docs/previews/acceptance-checklist.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png) · [项目设置](docs/previews/project-settings.png) · [工作树与磁盘清理](docs/previews/workspace-cleanup.png)
 
 > 当前是自用 MVP：单机、单人、本地运行。目标是先把「有角色、有边界、有交付」的最小闭环跑顺，不是复刻 Orca 的全部功能。
 
@@ -36,6 +36,7 @@
 - **野外记录**：实时显示每一轮工作的文字、工具调用和状态；出错时保留原因，可从原工作区再试一次。
 - **退回修改**：在任务下写修改意见，会带着上一轮上下文开始新一轮工作；DSH 与 Claude 都会续接原会话。
 - **交付与验收**：查看任务分支相对基础提交的完整差异（含未跟踪的新文件），验收通过后提交并合入基础分支；合并冲突会安全中止并回到待办可见状态。
+- **验收清单**：待验收时，验收标准会按行显示成可勾选清单，显示已勾选数量并持久化；没勾选的项目可以一键写进退回修改意见。任务退回重做或修改验收标准会清空勾选，进入新一轮；验收完成后保留只读的勾选记录。
 - **本地实时界面**：通过 SSE 自动刷新状态、日志、看板和同事卡片；所有数据保存在本机。
 
 ## 快速开始
@@ -150,7 +151,7 @@ pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 - **DSH 0.3.0-rc.4 · 河狸阿堤 · T-017（自动 ACL 修复回归）**：全新 worktree 未做任何手工权限操作，工作台启动前自动补齐权限并记录 `worktree-acl-autofix.jsonl`；任务随后通过 `oah-test.mjs` 在 WSL 隔离副本跑出 **退出码 0、58/58 通过**，没有遇到 `sandbox-local` / `WRITE_OWNER` / ACL 错误，工作树未产生文件改动。**已验收**。
 - **Claude Code 2.1.126 · 松鼠小柯 · T-018（接入自检）**：从「运行方式」页的一键入口招募（无需改配置）；真实任务输出 `Claude Code 已接入林地。`，1 个回合、**8,308 token**、费用约 **$0.05**，工作树无改动。**已验收**。Claude Code 的 token 与费用已进入用量账本；当前 7 位演示同事中 6 位 DSH，1 位 Claude Code。
 - **DSH 0.1 / 0.3 早期 · 松鼠栗子 · T-003** 与**历史 · 河狸阿堤 · T-001**：T-003 的 README 改写与 T-001 的 Claude Code 标签实现都已验收合并。切换 DSH 前 6 位演示同事全部使用 DSH + `deepseek-flash`；现在新增 Claude Code 同事「小柯」。
-- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（24 组，新增工作树占用报告与清理后历史 diff 测试；含项目测试设置校验与自定义命令、权限体检组合、数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；`pnpm test:ui` 现在覆盖完整主流程之后的运行方式管理、Claude 招募入口与权限警告、狐狸扩展物种岗位、同事离职/重新邀请、项目测试设置保存、工作树清理后历史 diff、备份创建/恢复/恢复前快照删除。运行方式页重新探测确认 DSH 0.3.0-rc.4 与 Claude Code 2.1.126 仍可用。另用独立夹具在 WSL 临时副本里验证：`npm ci` 自动安装后运行 `npm test`、`pnpm install --frozen-lockfile` 自动安装后运行 `pnpm test`（两者都成功加载 `is-number` 依赖），以及自定义命令 `node custom.js` 生效、跳过安装模式不执行安装。
+- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（25 组，新增验收清单勾选、重置与持久化测试；含工作树占用报告与清理后历史 diff、项目测试设置校验与自定义命令、权限体检组合、数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；`pnpm test:ui` 现在覆盖完整主流程（含勾选/取消验收清单、把未勾选项写进退回意见、第二轮重置、验收后只读勾选）之后的运行方式管理、Claude 招募入口与权限警告、狐狸扩展物种岗位、同事离职/重新邀请、项目测试设置保存、工作树清理后历史 diff、备份创建/恢复/恢复前快照删除。运行方式页重新探测确认 DSH 0.3.0-rc.4 与 Claude Code 2.1.126 仍可用。另用独立夹具在 WSL 临时副本里验证：`npm ci` 自动安装后运行 `npm test`、`pnpm install --frozen-lockfile` 自动安装后运行 `pnpm test`（两者都成功加载 `is-number` 依赖），以及自定义命令 `node custom.js` 生效、跳过安装模式不执行安装。
 - **真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，归档架显示 10 项。用量账本读取到 **25 轮真实运行（24 成功、1 失败、283 回合、31 分 56 秒、80,364 token、3 条运行带费用合计 $2.95）**，与接口汇总一致。浏览器实测了运行方式页、Claude Code 一键招募、5 个时间范围选项、自定义日期倒置提示、预算编辑保存（30 轮 / 100,000 Token / $5）和三类超预算告警，页面无运行时错误。演示预算目前运行轮次用到 25/30（83%）、Token 80,364/100,000（80%），两项都显示“接近预算”。T-016 之后真实验证了 WSL 隔离副本测试，T-017 验证了自动 ACL 修复，T-018 验证了 Claude Code 接入。浏览器实测让 Claude 同事「小柯」离职（状态变为已离职、从在岗名册隐藏），再重新邀请回林地，最终恢复在岗。浏览器还实测了「创造一个自定义岗位」窗口的 12 个物种选项（含狐狸、野兔、刺猬、水獭的专属画像和扩展天性提示）。浏览器实测了备份页：服务启动后自动生成当日快照；点「立即备份」得到第二个快照；在备份后新增一个标记岗位，再从手动备份恢复后标记岗位被撤销；恢复前快照自动出现并可通过页面删除，最终留下手动和每日自动两份快照。浏览器实测了权限体检：河狸 + DSH 不显示多余警告；切到 Claude Code 后出现“运行命令不受文件沙箱约束”红色提示；猫头鹰 + DSH 显示“只读 + 运行命令”；岗位编辑页把沙箱改成只读后同时提示只读命令、改文件与只读冲突、Claude Code 无文件沙箱。浏览器实测了「项目设置」页：6 种依赖安装方式可选；把测试命令改为 `node --test`、依赖安装改为“不安装依赖”，保存并刷新后仍生效；再恢复为 `npm test` + 自动识别。浏览器实测了工作树清理：清理前显示 18 个工作树、18 个可清理、2.0 MB；确认后全部清理成功、释放 2,123,477 字节，worktree 列表只剩主仓库；`oah/t-001-*`、`oah/t-015-*` 等分支仍在，T-015 的 1 个文件、2,038 字符历史 diff 与清理前完全一致。
 
 测试里没有替用户做自动验收，也没有为了看起来通过而删减日志：早期失败过的一轮（例如第一次 DSH 因 Windows 命令行参数里的换行报错）仍保留在数据库历史里。

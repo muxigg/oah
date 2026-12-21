@@ -63,6 +63,7 @@ export interface Task {
   title: string;
   brief: string;
   acceptance: string;
+  acceptanceChecks: number[];
   assigneeAgentId: string | null;
   priority: Priority;
   status: TaskStatus;

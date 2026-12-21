@@ -44,6 +44,7 @@ import {
 } from './backups';
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
+import { acceptanceItems } from '../shared/checklist';
 import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
 import type {
@@ -895,6 +896,24 @@ app.get('/api/tasks/:id', (req, res) => {
   res.json(detail);
 });
 
+const acceptanceChecksSchema = z.object({
+  checked: z.array(z.number().int().min(0)).max(200),
+});
+
+app.patch('/api/tasks/:id/acceptance-checks', (req, res) => {
+  const task = requireTask(req.params.id);
+  if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它，再勾选验收清单。');
+  if (task.status !== 'awaiting_review') {
+    throw new HttpError(409, '只有在待验收的任务上才能勾选验收清单。');
+  }
+  const body = parse(acceptanceChecksSchema, req.body);
+  const count = acceptanceItems(task.acceptance).length;
+  const checked = [...new Set(body.checked)].filter((index) => index < count).sort((a, b) => a - b);
+  db.prepare('UPDATE tasks SET acceptance_checks = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(checked), nowIso(), task.id);
+  broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
+  res.json(getTask(db, task.id));
+});
+
 app.patch('/api/tasks/:id', (req, res) => {
   const task = requireTask(req.params.id);
   if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它，再修改任务。');
@@ -924,9 +943,20 @@ app.patch('/api/tasks/:id', (req, res) => {
     assigneeId,
     dependsOn,
   };
+  const acceptanceChanged = body.acceptance !== undefined && body.acceptance !== task.acceptance;
   db.prepare(
-    'UPDATE tasks SET title = ?, brief = ?, acceptance = ?, priority = ?, assignee_agent_id = ?, depends_on = ?, updated_at = ? WHERE id = ?',
-  ).run(next.title, next.brief, next.acceptance, next.priority, next.assigneeId, JSON.stringify(next.dependsOn), nowIso(), task.id);
+    'UPDATE tasks SET title = ?, brief = ?, acceptance = ?, acceptance_checks = ?, priority = ?, assignee_agent_id = ?, depends_on = ?, updated_at = ? WHERE id = ?',
+  ).run(
+    next.title,
+    next.brief,
+    next.acceptance,
+    acceptanceChanged ? '[]' : JSON.stringify(task.acceptanceChecks),
+    next.priority,
+    next.assigneeId,
+    JSON.stringify(next.dependsOn),
+    nowIso(),
+    task.id,
+  );
   broadcast('task.updated', { taskId: task.id, projectId: task.projectId });
   res.json(getTask(db, task.id));
 });
