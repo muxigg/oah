@@ -9620,3 +9620,179 @@ svg {
 .run-diagnosis li {
   margin: 1px 0;
 }
+
+/* -------------------------------- usage rings ------------------------------- */
+
+.usage-rings-section {
+  margin-top: 20px;
+}
+
+.usage-rings {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(230px, 0.65fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.usage-rings-main {
+  min-width: 0;
+}
+
+.usage-rings-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.usage-rings-head span:first-child {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.usage-rings-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-columns: minmax(8px, 1fr);
+  gap: 5px;
+}
+
+.usage-ring-cell {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 10px;
+  border-radius: 3px;
+  background: #ebe5d6;
+}
+
+.usage-ring-cell.level-1 {
+  background: #d8e6c8;
+}
+
+.usage-ring-cell.level-2 {
+  background: #b3cf9d;
+}
+
+.usage-ring-cell.level-3 {
+  background: #80a973;
+}
+
+.usage-ring-cell.level-4 {
+  background: #4e7858;
+}
+
+.usage-rings-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.usage-rings-legend .usage-ring-cell {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.usage-rings-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 86px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(73, 87, 74, 0.12);
+}
+
+.usage-ring-bar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.usage-ring-bar-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 58px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(225, 224, 208, 0.5);
+}
+
+.usage-ring-bar-track i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--moss);
+}
+
+.usage-ring-bar small {
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1;
+}
+
+.usage-rings-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.usage-ring-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.usage-ring-stats > div {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(73, 87, 74, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.52);
+}
+
+.usage-ring-stats strong {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.usage-ring-stats span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.usage-rings-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .usage-rings {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}

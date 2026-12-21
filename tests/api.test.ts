@@ -540,6 +540,9 @@ test('用量统计按同事和模型汇总真实运行，数字和运行列表�
   );
   assert.ok(before.recentRuns.length <= 15);
   assert.ok(before.recentRuns.every((run: any) => typeof run.taskCode === 'string' && typeof run.agentName === 'string'));
+  assert.ok(Array.isArray(before.daily));
+  assert.equal(before.daily.reduce((sum: number, day: any) => sum + day.runs, 0), before.totals.runs);
+  assert.ok(before.daily.every((day: any) => /^\d{4}-\d{2}-\d{2}$/.test(day.date)));
 
   const bundle = await api('GET', `/api/projects/${project.id}`);
   const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
@@ -556,6 +559,10 @@ test('用量统计按同事和模型汇总真实运行，数字和运行列表�
   assert.equal(after.byAgent.find((agent: any) => agent.name === '阿堤').runs, before.byAgent.find((agent: any) => agent.name === '阿堤').runs + 1);
   assert.equal(after.recentRuns[0].taskCode, task.code);
   assert.equal(after.recentRuns[0].status, 'succeeded');
+  assert.equal(after.daily.reduce((sum: number, day: any) => sum + day.runs, 0), after.totals.runs);
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  assert.ok(after.daily.some((day: any) => day.date === todayKey && day.runs > 0));
 });
 
 test('用量可以按时间范围筛选，月度预算能保存并触发告警', async () => {

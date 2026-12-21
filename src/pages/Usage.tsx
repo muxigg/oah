@@ -7,6 +7,7 @@ import { useBootstrap, useDocumentTitle, useProjectBundle, useUsageReport } from
 import { useUi } from '../ui-context';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { StatusPill } from '../components/StatusPill';
+import { UsageRings } from '../components/UsageRings';
 import { roleForAgent } from '../lib/agents';
 import { formatCost, formatDateTime, formatDuration } from '../lib/format';
 import type { Project, UsageCounts } from '../../shared/types';
@@ -291,6 +292,17 @@ export default function UsagePage() {
           </div>
         )}
         {hasBudget && !editingBudget ? <p className="usage-budget-footnote">预算按自然月统计，不受上方时间筛选影响。Token 与费用只有在已有对应数据的运行上才能计算。</p> : null}
+      </section>
+
+      <section className="paper-sheet usage-section usage-rings-section reveal reveal-delay-2">
+        <div className="panel-heading panel-heading-plain">
+          <div>
+            <div className="eyebrow">YEAR RINGS · 林地年轮</div>
+            <h2>时间留下的纹路</h2>
+          </div>
+          <span className="usage-section-note">当前筛选范围 · 每日运行</span>
+        </div>
+        <UsageRings daily={report.daily} />
       </section>
 
       <div className="usage-grid reveal reveal-delay-2">

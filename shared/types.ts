@@ -337,9 +337,20 @@ export interface UsageReport {
   totals: UsageCounts;
   byAgent: UsageByAgent[];
   byModel: UsageByModel[];
+  daily: UsageDay[];
   recentRuns: UsageRun[];
   thisMonth: UsageCounts;
   budget: UsageBudget;
+}
+
+export interface UsageDay {
+  date: string;
+  runs: number;
+  succeeded: number;
+  failed: number;
+  totalTokens: number;
+  tokenAvailableRuns: number;
+  durationMs: number;
 }
 
 export interface TaskDetail {

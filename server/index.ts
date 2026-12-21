@@ -59,6 +59,7 @@ import type {
   UsageBudget,
   UsageCounts,
   UsageAlert,
+  UsageDay,
   UsageReport,
   UsageRun,
 } from '../shared/types';
@@ -404,6 +405,11 @@ app.get('/api/projects/:id/usage', (req, res) => {
   }
 
   const recentRuns: UsageRun[] = [];
+  const dailyMap = new Map<string, UsageDay>();
+  const localDateKey = (value: string) => {
+    const date = new Date(value);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
   for (const row of rows) {
     const agent = agentById.get(row.agent_id);
     const role = agent ? rolesById.get(agent.roleId) : undefined;
@@ -433,6 +439,20 @@ app.get('/api/projects/:id/usage', (req, res) => {
       byModelMap.set(modelKey, modelStats);
     }
     addUsageRun(modelStats, runCounts);
+    const dayKey = localDateKey(row.created_at);
+    let dayStats = dailyMap.get(dayKey);
+    if (!dayStats) {
+      dayStats = { date: dayKey, runs: 0, succeeded: 0, failed: 0, totalTokens: 0, tokenAvailableRuns: 0, durationMs: 0 };
+      dailyMap.set(dayKey, dayStats);
+    }
+    dayStats.runs += 1;
+    if (row.status === 'succeeded') dayStats.succeeded += 1;
+    else if (row.status === 'failed') dayStats.failed += 1;
+    if (runCounts.totalTokens !== null) {
+      dayStats.totalTokens += runCounts.totalTokens;
+      dayStats.tokenAvailableRuns += 1;
+    }
+    dayStats.durationMs += runCounts.durationMs || 0;
     if (recentRuns.length < 15) {
       recentRuns.push({
         id: row.id,
@@ -517,6 +537,7 @@ app.get('/api/projects/:id/usage', (req, res) => {
     totals,
     byAgent: [...byAgentMap.values()].sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name, 'zh-Hans-CN')),
     byModel: [...byModelMap.values()].sort((a, b) => b.runs - a.runs),
+    daily: [...dailyMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
     recentRuns,
     thisMonth,
     budget,

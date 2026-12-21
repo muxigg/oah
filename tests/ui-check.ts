@@ -495,6 +495,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     const finalBackups = await (await fetch(`${base}/api/backups`)).json();
     assert.ok(finalBackups.backups.some((backup: any) => backup.kind === 'manual'));
 
+    log('Usage ledger shows the yearly rings heatmap, streaks and daily bars');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^用量账本/ }).click();
+    await page.waitForURL(`${base}/usage`);
+    await page.locator('.usage-rings-grid').waitFor();
+    assert.equal(await page.locator('.usage-rings-grid .usage-ring-cell').count(), 84);
+    assert.equal(await page.locator('.usage-ring-bar').count(), 14);
+    const ringsText = await page.locator('.usage-rings-section').innerText();
+    assert.match(ringsText, /林地年轮/);
+    assert.match(ringsText, /连续交付天数/);
+    assert.match(ringsText, /单日最多运行/);
+    await page.screenshot({ path: path.join(outDir, 'ui-year-rings.png'), fullPage: true });
+
     log('System diagnostics page shows environment checks');
     await page.locator('.sidebar-nav').getByRole('link', { name: /^系统诊断/ }).click();
     await page.waitForURL(`${base}/diagnostics`);
