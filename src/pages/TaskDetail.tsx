@@ -12,6 +12,7 @@ import {
   ChevronRight,
   CircleDot,
   Clock3,
+  Copy,
   FileDiff,
   FilePenLine,
   FilePlus2,
@@ -35,6 +36,7 @@ import type { Agent, Project, ReviewComment, Role, Run, RunEvent, Task, TaskDeta
 import { SPECIES } from '../../shared/species';
 import { acceptanceItems } from '../../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff, type DiffLineAnchor } from '../../shared/diff-view';
+import { buildDeliverySummary } from '../../shared/delivery-summary';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useProjectBundle, useTaskDetail } from '../data';
 import { useUi } from '../ui-context';
@@ -620,6 +622,7 @@ export default function TaskDetailPage() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [autoStartNext, setAutoStartNext] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
 
   const detail = detailQuery.data;
   useDocumentTitle(detail ? `${detail.task.code} · ${detail.task.title}` : '任务');
@@ -780,6 +783,30 @@ export default function TaskDetailPage() {
     );
   }
 
+  async function handleCopySummary() {
+    const markdown = buildDeliverySummary({ task, agent, role, project, runs, diff });
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = markdown;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand('copy');
+        area.remove();
+        if (!copied) throw new Error('浏览器不允许写入剪贴板');
+      }
+      setSummaryCopied(true);
+      toast('交付摘要已复制为 Markdown。', 'success');
+      window.setTimeout(() => setSummaryCopied(false), 2200);
+    } catch (error) {
+      toast(`复制失败：${errorMessage(error)}`, 'error');
+    }
+  }
+
   async function toggleAcceptance(index: number) {
     if (busy !== null) return;
     const next = new Set(checkedAcceptance);
@@ -870,6 +897,10 @@ export default function TaskDetailPage() {
               <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={handleUnarchive}>
                 {busy === 'unarchive' ? <LoaderCircle size={16} className="spin" /> : <ArchiveRestore size={16} />}
                 恢复到任务板
+              </button>
+              <button type="button" className="btn btn-quiet task-copy-summary" disabled={busy !== null} onClick={() => void handleCopySummary()}>
+                {summaryCopied ? <Check size={15} /> : <Copy size={15} />}
+                {summaryCopied ? '已复制' : '复制交付摘要'}
               </button>
               <span className="task-actions-hint">归档不会删除交付说明、工作记录和 Git 分支。</span>
             </div>
@@ -970,6 +1001,10 @@ export default function TaskDetailPage() {
           ) : null}
           {!isArchived && task.status !== 'in_progress' ? (
             <div className="task-maintenance">
+              <button type="button" className="btn btn-quiet task-copy-summary" disabled={busy !== null} onClick={() => void handleCopySummary()}>
+                {summaryCopied ? <Check size={15} /> : <Copy size={15} />}
+                {summaryCopied ? '已复制' : '复制交付摘要'}
+              </button>
               {task.status === 'todo' || task.status === 'blocked' ? (
                 <button type="button" className="btn btn-quiet" disabled={busy !== null} onClick={() => openDialog({ type: 'edit-task', taskId: task.id })}>
                   <PencilLine size={15} /> 编辑任务

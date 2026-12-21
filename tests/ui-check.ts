@@ -92,6 +92,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
 
     browser = await chromium.launch({ executablePath: EDGE, headless: true });
     const page: Page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
     await page.addInitScript(`
       window.__browserNotifications = [];
       class NotificationSpy {
@@ -254,6 +255,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.locator('.acceptance-readonly li.is-checked').waitFor();
     await page.locator('.diff-comment-item').getByText('第二轮确认：可以合入。').waitFor();
     assert.equal(await page.locator('.diff-line-add').count(), 0);
+    await page.getByRole('button', { name: '复制交付摘要' }).click();
+    await page.getByRole('button', { name: '已复制' }).waitFor();
+    const copiedSummary = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copiedSummary, /# T-001 · 我的第一项彩排任务/);
+    assert.match(copiedSummary, /- \[x\] 在 docs\/crew-notes\/T-001\.md 留下一份交付记录/);
+    assert.match(copiedSummary, /## 最新交付说明/);
+    assert.match(copiedSummary, /docs\/crew-notes\/T-001\.md/);
     const taskAfter = await (await fetch(`${base}/api/tasks/${taskId}`)).json();
     assert.equal(taskAfter.task.status, 'done');
     assert.ok(taskAfter.task.mergeCommit);
