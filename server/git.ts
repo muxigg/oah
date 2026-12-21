@@ -176,16 +176,21 @@ const EMPTY_DIFF: TaskDiff = {
   ahead: 0,
 };
 
-export function getTaskDiff(task: Task, maxPatchChars = 240_000): TaskDiff {
-  if (!task.worktreePath || !task.baseSha || !fs.existsSync(task.worktreePath)) {
-    return { ...EMPTY_DIFF };
-  }
-  const cwd = task.worktreePath;
+export function getTaskDiff(task: Task, maxPatchChars = 240_000, repoPath?: string): TaskDiff {
+  if (!task.baseSha) return { ...EMPTY_DIFF };
+  const worktreeAvailable = Boolean(task.worktreePath && fs.existsSync(task.worktreePath));
+  if (!worktreeAvailable && (!repoPath || !task.branch)) return { ...EMPTY_DIFF };
+  const cwd = worktreeAvailable ? task.worktreePath! : repoPath!;
   const base = task.baseSha;
+  // After a verified worktree cleanup the real files are gone, but the task
+  // branch and base commit still let us show the historical diff. Only the
+  // committed tree is compared in this fallback (there is no worktree to hold
+  // uncommitted/untracked files).
+  const diffBaseArgs = worktreeAvailable ? [base] : [base, task.branch!];
   try {
     const filesByPath = new Map<string, TaskDiffFile>();
 
-    const rawNumstat = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--numstat', '--find-renames', base, '--']);
+    const rawNumstat = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--numstat', '--find-renames', ...diffBaseArgs, '--']);
     for (const line of rawNumstat.split('\n')) {
       if (!line.trim()) continue;
       const first = line.indexOf('\t');
@@ -207,7 +212,7 @@ export function getTaskDiff(task: Task, maxPatchChars = 240_000): TaskDiff {
       });
     }
 
-    const rawStatus = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--name-status', '--find-renames', base, '--']);
+    const rawStatus = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--name-status', '--find-renames', ...diffBaseArgs, '--']);
     for (const line of rawStatus.split('\n')) {
       if (!line.trim()) continue;
       const parts = line.split('\t');
@@ -229,9 +234,11 @@ export function getTaskDiff(task: Task, maxPatchChars = 240_000): TaskDiff {
       });
     }
 
-    const rawUntracked = runGit(cwd, ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z']).stdout || '';
+    const rawUntracked = worktreeAvailable
+      ? runGit(cwd, ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z']).stdout || ''
+      : '';
     const untracked = rawUntracked.split('\0').filter(Boolean);
-    let patch = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--no-color', '--unified=3', '--find-renames', base, '--']);
+    let patch = gitText(cwd, ['-c', 'core.quotepath=false', 'diff', '--no-color', '--unified=3', '--find-renames', ...diffBaseArgs, '--']);
     let patchSize = patch.length;
     let truncated = false;
 
@@ -280,7 +287,7 @@ export function getTaskDiff(task: Task, maxPatchChars = 240_000): TaskDiff {
 
     let ahead = 0;
     try {
-      ahead = Number(gitText(cwd, ['rev-list', '--count', `${base}..HEAD`]).trim()) || 0;
+      ahead = Number(gitText(cwd, ['rev-list', '--count', `${base}..${worktreeAvailable ? 'HEAD' : task.branch}`]).trim()) || 0;
     } catch {
       ahead = 0;
     }

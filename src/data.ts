@@ -9,6 +9,7 @@ import type {
   RuntimeInfo,
   TaskDetail,
   UsageReport,
+  WorkspaceReport,
 } from '../shared/types';
 
 export function useBootstrap() {
@@ -59,6 +60,15 @@ export function useBackups() {
   return useQuery({
     queryKey: ['backups'],
     queryFn: () => api<BackupsReport>('GET', '/api/backups'),
+    staleTime: 5_000,
+  });
+}
+
+export function useWorkspaces(projectId: string | null) {
+  return useQuery({
+    queryKey: ['workspaces', projectId],
+    queryFn: () => api<WorkspaceReport>('GET', `/api/projects/${projectId}/workspaces`),
+    enabled: Boolean(projectId),
     staleTime: 5_000,
   });
 }

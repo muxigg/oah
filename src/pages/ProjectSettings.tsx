@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Check, FlaskConical, LoaderCircle, Settings2, ShieldCheck } from 'lucide-react';
-import type { TestInstallMode } from '../../shared/types';
+import { AlertCircle, Check, FlaskConical, HardDrive, LoaderCircle, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
+import type { TestInstallMode, WorkspaceCleanupResult } from '../../shared/types';
 import { api, errorMessage } from '../api';
-import { useBootstrap, useDocumentTitle } from '../data';
+import { useBootstrap, useDocumentTitle, useWorkspaces } from '../data';
 import { useUi } from '../ui-context';
 
 const INSTALL_MODES: Array<{ value: TestInstallMode; label: string; hint: string }> = [
@@ -14,6 +14,12 @@ const INSTALL_MODES: Array<{ value: TestInstallMode; label: string; hint: string
   { value: 'pnpm-frozen', label: 'pnpm install --frozen-lockfile', hint: '按 pnpm-lock.yaml 严格安装' },
   { value: 'pnpm-install', label: 'pnpm install', hint: '按 package.json / pnpm-lock 安装' },
 ];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export default function ProjectSettingsPage() {
   useDocumentTitle('项目设置');
@@ -26,6 +32,10 @@ export default function ProjectSettingsPage() {
   const [initializedFor, setInitializedFor] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [cleaning, setCleaning] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const workspaces = useWorkspaces(project?.id ?? null);
+  const workspaceReport = workspaces.data;
 
   useEffect(() => {
     if (!project || initializedFor === project.id) return;
@@ -52,6 +62,31 @@ export default function ProjectSettingsPage() {
       toast(message, 'error');
     } finally {
       setPending(false);
+    }
+  }
+
+  async function cleanWorktrees() {
+    if (!project || !workspaceReport || workspaceReport.cleanableCount === 0) return;
+    const confirmed = window.confirm(
+      `清理 ${workspaceReport.cleanableCount} 个已验收工作树？\n\n将释放约 ${formatBytes(workspaceReport.cleanableBytes)}。任务分支、交付记录和历史差异仍然保留；有未提交改动或尚未确认合入的会自动跳过。`,
+    );
+    if (!confirmed) return;
+    setCleaning(true);
+    setWorkspaceError('');
+    try {
+      const result = await api<WorkspaceCleanupResult>('POST', `/api/projects/${project.id}/workspaces/cleanup`, {});
+      await queryClient.invalidateQueries();
+      if (result.cleaned.length > 0) toast(`已清理 ${result.cleaned.length} 个工作树，释放 ${formatBytes(result.freedBytes)}。`);
+      else toast('这次没有工作树被清理。');
+      if (result.failed.length > 0) {
+        setWorkspaceError(`已清理 ${result.cleaned.length} 个，另有 ${result.failed.length} 个没有清理：${result.failed.map((item) => `${item.code}（${item.reason}）`).join('；')}`);
+      }
+    } catch (err) {
+      const message = errorMessage(err);
+      setWorkspaceError(message);
+      toast(message, 'error');
+    } finally {
+      setCleaning(false);
     }
   }
 
@@ -155,6 +190,69 @@ export default function ProjectSettingsPage() {
           </button>
         </div>
       </form>
+
+      {workspaceError ? (
+        <div className="task-action-error settings-error" role="alert">
+          <AlertCircle size={17} />
+          <div><strong>工作树清理没有全部完成</strong><p>{workspaceError}</p></div>
+        </div>
+      ) : null}
+
+      <section className="paper-sheet workspace-panel reveal reveal-delay-3">
+        <div className="panel-heading">
+          <div>
+            <div className="eyebrow">WORKTREES &amp; DISK</div>
+            <h2>工作树与磁盘</h2>
+          </div>
+          <HardDrive size={24} strokeWidth={1.4} />
+        </div>
+
+        {workspaces.isLoading ? (
+          <div className="quiet-empty"><LoaderCircle size={23} className="spin" /><p>正在量一量工作树…</p></div>
+        ) : workspaces.isError ? (
+          <div className="quiet-empty">
+            <AlertCircle size={23} />
+            <p>{errorMessage(workspaces.error)}</p>
+            <button type="button" className="btn btn-quiet" onClick={() => void workspaces.refetch()}>再试一次</button>
+          </div>
+        ) : workspaceReport ? (
+          <>
+            <div className="workspace-figures">
+              <div><small>工作树占用</small><strong>{formatBytes(workspaceReport.totalBytes)}</strong></div>
+              <div><small>现存工作树</small><strong>{workspaceReport.worktreeCount} 个</strong></div>
+              <div><small>可清理</small><strong>{workspaceReport.cleanableCount} 个 · {formatBytes(workspaceReport.cleanableBytes)}</strong></div>
+            </div>
+            <div className="workspace-action-row">
+              <p>只清理已经验收、工作树干净、且任务分支已合入基础分支的工作树。分支、交付说明、历史差异和用量都会保留。</p>
+              <button
+                type="button"
+                className="btn btn-quiet workspace-clean-button"
+                disabled={cleaning || workspaceReport.cleanableCount === 0}
+                onClick={() => void cleanWorktrees()}
+              >
+                {cleaning ? <LoaderCircle size={15} className="spin" /> : <Trash2 size={15} />}
+                {cleaning ? '正在清理…' : workspaceReport.cleanableCount > 0 ? `清理 ${workspaceReport.cleanableCount} 个已验收工作树` : '没有可清理的工作树'}
+              </button>
+            </div>
+            {workspaceReport.items.length === 0 ? (
+              <p className="workspace-empty-note">所有已验收工作树都已清理；任务分支和交付记录仍然在仓库里。</p>
+            ) : (
+              <details className="workspace-details">
+                <summary>查看 {workspaceReport.worktreeCount} 个工作树的检查结果</summary>
+                <ul className="workspace-list">
+                  {workspaceReport.items.map((item) => (
+                    <li key={item.taskId} className={item.cleanable ? 'is-cleanable' : ''}>
+                      <span className={`workspace-flag ${item.cleanable ? 'is-cleanable' : ''}`}>{item.cleanable ? '可清理' : '保留'}</span>
+                      <div><strong>{item.code} · {item.title}</strong><small>{item.reason}</small></div>
+                      <span className="workspace-size">{formatBytes(item.sizeBytes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        ) : null}
+      </section>
     </div>
   );
 }

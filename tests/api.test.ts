@@ -774,3 +774,28 @@ test('项目可以保存受控测试命令与依赖安装方式，并拒绝非�
   assert.equal(restored.testCommand, 'npm test');
   assert.equal(restored.testInstall, 'auto');
 });
+
+test('可以查看工作树占用并清理已验收工作树，历史差异仍然可读', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const report = await api('GET', `/api/projects/${project.id}/workspaces`);
+  assert.ok(report.worktreeCount > 0);
+  assert.ok(report.cleanableCount > 0);
+  assert.ok(report.totalBytes > 0);
+  const target = report.items.find((item: any) => item.cleanable);
+  const before = await api('GET', `/api/tasks/${target.taskId}`);
+  const cleanup = await api('POST', `/api/projects/${project.id}/workspaces/cleanup`, {});
+  assert.ok(cleanup.cleaned.some((item: any) => item.taskId === target.taskId));
+  assert.ok(cleanup.freedBytes > 0);
+  assert.equal(cleanup.failed.length, 0);
+  const afterReport = await api('GET', `/api/projects/${project.id}/workspaces`);
+  assert.equal(afterReport.items.some((item: any) => item.taskId === target.taskId), false);
+  assert.equal(afterReport.worktreeCount, report.worktreeCount - cleanup.cleaned.length);
+  const after = await api('GET', `/api/tasks/${target.taskId}`);
+  assert.equal(after.task.worktreePath, null);
+  assert.equal(after.diff.exists, before.diff.exists);
+  assert.equal(after.diff.diff, before.diff.diff);
+  assert.deepEqual(after.diff.files, before.diff.files);
+  const again = await api('POST', `/api/projects/${project.id}/workspaces/cleanup`, {});
+  assert.equal(again.cleaned.length, 0);
+});

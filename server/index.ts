@@ -42,6 +42,7 @@ import {
   restoreBackup,
   startDailyBackupSchedule,
 } from './backups';
+import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
@@ -226,6 +227,20 @@ app.patch('/api/projects/:id/test-settings', (req, res) => {
   );
   broadcast('project.updated', { projectId: project.id });
   res.json(getProject(db, project.id));
+});
+
+app.get('/api/projects/:id/workspaces', (req, res) => {
+  const project = requireProject(req.params.id);
+  res.json(getWorkspaceReport(db, project));
+});
+
+app.post('/api/projects/:id/workspaces/cleanup', (req, res) => {
+  const project = requireProject(req.params.id);
+  const result = cleanupWorktrees(db, project);
+  if (result.cleaned.length > 0) {
+    broadcast('workspace.cleaned', { projectId: project.id, taskIds: result.cleaned.map((item) => item.taskId) });
+  }
+  res.json(result);
 });
 
 function emptyUsageCounts(): UsageCounts {
@@ -875,7 +890,7 @@ app.get('/api/tasks/:id', (req, res) => {
   const role = agent ? getRole(db, agent.roleId) : null;
   const runRows = db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY seq ASC').all(task.id) as any[];
   const runs = runRows.map((r) => ({ ...mapRun(r), events: listRunEvents(db, r.id) }));
-  const diff = getTaskDiff(task);
+  const diff = getTaskDiff(task, 240_000, project.repoPath);
   const detail: TaskDetail = { task, agent, role, runs, diff, project };
   res.json(detail);
 });

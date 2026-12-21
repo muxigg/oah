@@ -198,6 +198,33 @@ export interface TaskDiff {
   ahead: number;
 }
 
+export interface WorkspaceItem {
+  taskId: string;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  archived: boolean;
+  branch: string | null;
+  worktreePath: string | null;
+  sizeBytes: number;
+  cleanable: boolean;
+  reason: string;
+}
+
+export interface WorkspaceReport {
+  totalBytes: number;
+  worktreeCount: number;
+  cleanableCount: number;
+  cleanableBytes: number;
+  items: WorkspaceItem[];
+}
+
+export interface WorkspaceCleanupResult {
+  cleaned: Array<{ taskId: string; code: string; title: string; freedBytes: number }>;
+  failed: Array<{ taskId: string; code: string; reason: string }>;
+  freedBytes: number;
+}
+
 export interface ProjectBundle {
   project: Project;
   agents: Agent[];
