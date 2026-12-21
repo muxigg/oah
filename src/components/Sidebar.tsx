@@ -1,9 +1,10 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Settings2, TreePine } from 'lucide-react';
+import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Search, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
 import { NotificationToggle } from './NotificationToggle';
+import { OPEN_COMMAND_PALETTE_EVENT } from './CommandPalette';
 
 const NAV = [
   { to: '/', label: '栖息地', hint: '今日的林地', icon: Home, end: true },
@@ -62,6 +63,15 @@ export function Sidebar() {
           </span>
         </NavLink>
         <p className="sidebar-motto">把每位同事，放在适合它的树梢上。</p>
+        <button
+          type="button"
+          className="sidebar-search-trigger"
+          onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
+        >
+          <Search size={14} />
+          <span>搜索任务、同事…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
 
         <nav className="sidebar-nav" aria-label="主导航">
           <div className="sidebar-section-label">巡林</div>

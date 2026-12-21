@@ -1,5 +1,5 @@
-import { Link } from 'react-router-dom';
-import { ArrowRight, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Sprout } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Search, Sprout } from 'lucide-react';
 import type { TaskSummary } from '../../shared/types';
 import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
 import { useUi } from '../ui-context';
@@ -8,6 +8,12 @@ import { TaskCard } from '../components/TaskCard';
 import { FieldStamp } from '../components/FieldStamp';
 
 const PRIORITY_WEIGHT: Record<string, number> = { high: 0, normal: 1, low: 2 };
+const PRIORITY_FILTERS = [
+  { value: 'all', label: '全部急缓' },
+  { value: 'high', label: '要紧' },
+  { value: 'normal', label: '寻常' },
+  { value: 'low', label: '从容' },
+];
 
 interface ColumnDef {
   id: string;
@@ -79,6 +85,10 @@ export default function TaskBoard() {
   const bootstrap = useBootstrap();
   const { currentProjectId, openDialog } = useUi();
   const bundle = useProjectBundle(currentProjectId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get('q') ?? '';
+  const assigneeFilter = searchParams.get('assignee') ?? 'all';
+  const priorityFilter = searchParams.get('priority') ?? 'all';
 
   if (!currentProjectId && !bootstrap.isLoading) {
     return (
@@ -105,6 +115,25 @@ export default function TaskBoard() {
   const { project, agents, tasks, archivedTasks } = bundle.data;
   const roles = bootstrap.data.roles;
   const assigneeOf = (task: TaskSummary) => agents.find((a) => a.id === task.assigneeAgentId);
+  const normalizedQuery = query.trim().toLowerCase();
+  const hasFilters = Boolean(normalizedQuery) || assigneeFilter !== 'all' || priorityFilter !== 'all';
+  const filteredTasks = tasks.filter((task) => {
+    if (assigneeFilter === 'unassigned' && task.assigneeAgentId) return false;
+    if (assigneeFilter !== 'all' && assigneeFilter !== 'unassigned' && task.assigneeAgentId !== assigneeFilter) return false;
+    if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
+    if (!normalizedQuery) return true;
+    return [task.code, task.title, task.brief, task.acceptance, assigneeOf(task)?.name ?? '']
+      .join('\n')
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+
+  function setFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (!value || value === 'all') next.delete(key);
+    else next.set(key, value);
+    setSearchParams(next, { replace: true });
+  }
 
   return (
     <div className="page tasks-page">
@@ -131,10 +160,56 @@ export default function TaskBoard() {
         </div>
       </header>
 
+      <div className="board-filters reveal reveal-delay-1">
+        <label className="board-search">
+          <Search size={15} />
+          <input
+            value={query}
+            onChange={(event) => setFilter('q', event.target.value)}
+            placeholder="搜索标题、编号、说明或负责人…"
+            aria-label="搜索任务"
+          />
+        </label>
+        <select className="board-filter-select" aria-label="按负责人筛选" value={assigneeFilter} onChange={(event) => setFilter('assignee', event.target.value)}>
+          <option value="all">全部负责人</option>
+          <option value="unassigned">未指派</option>
+          {agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>{agent.name}{agent.retiredAt ? '（已离职）' : ''}</option>
+          ))}
+        </select>
+        <div className="board-priority-filter" role="group" aria-label="按急缓筛选">
+          {PRIORITY_FILTERS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={priorityFilter === option.value ? 'is-selected' : ''}
+              aria-pressed={priorityFilter === option.value}
+              onClick={() => setFilter('priority', option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        {hasFilters ? (
+          <button type="button" className="text-button board-clear-filter" onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}>
+            清除筛选
+          </button>
+        ) : null}
+        <span className="board-filter-count">{hasFilters ? `显示 ${filteredTasks.length} / ${tasks.length} 项` : `${tasks.length} 项任务`}</span>
+      </div>
+
+      {hasFilters && filteredTasks.length === 0 ? (
+        <div className="board-filter-empty paper-sheet">
+          <Search size={26} strokeWidth={1.4} />
+          <h2>没有符合条件的任务</h2>
+          <p>换一个更短的关键词，或者把负责人、急缓筛选放宽一些。</p>
+          <button type="button" className="btn btn-quiet" onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}>清除全部筛选</button>
+        </div>
+      ) : (
       <div className="board-columns reveal reveal-delay-1">
         {COLUMNS.map((column) => {
           const Icon = column.icon;
-          const items = tasks
+          const items = filteredTasks
             .filter(column.accepts)
             .sort(
               column.order ||
@@ -161,7 +236,7 @@ export default function TaskBoard() {
                     <span className="board-empty-mark">
                       <Inbox size={22} strokeWidth={1.4} />
                     </span>
-                    <p>{column.empty}</p>
+                    <p>{hasFilters ? '这一列没有符合条件的任务。' : column.empty}</p>
                     {column.id === 'todo' ? (
                       <button type="button" className="text-button" onClick={() => openDialog({ type: 'new-task' })}>
                         放下第一件想做的事 <ArrowRight size={14} />
@@ -187,6 +262,7 @@ export default function TaskBoard() {
           );
         })}
       </div>
+      )}
       <div className="board-footnote">
         <Leaf size={15} strokeWidth={1.6} />
         <span>每项任务开工时都会得到自己的 Git 工作树。验收通过后，改动才会合入 {project.baseBranch} 分支。</span>

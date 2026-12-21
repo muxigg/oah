@@ -19,6 +19,7 @@ import BackupsPage from './pages/Backups';
 import ProjectSettingsPage from './pages/ProjectSettings';
 import DiagnosticsPage from './pages/Diagnostics';
 import NotificationWatcher from './components/NotificationWatcher';
+import CommandPalette from './components/CommandPalette';
 import { SERVER_EVENT } from './notifications';
 
 const STORAGE_KEY = 'woodland:project';
@@ -201,6 +202,7 @@ export default function App() {
         </main>
       </div>
       <NotificationWatcher />
+      <CommandPalette />
       <DialogHost />
       <ToastStack items={toasts} dismiss={dismissToast} />
     </UiContext.Provider>
