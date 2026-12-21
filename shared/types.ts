@@ -73,12 +73,69 @@ export interface SchedulingReport {
   config: SchedulingConfig;
   schedules: Schedule[];
   recentOccurrences: ScheduleOccurrence[];
+  planDrafts: PlanDraft[];
   state: {
     activeRuns: number;
     readyCount: number;
     budgetBlocked: boolean;
     budgetMessage: string;
   };
+}
+
+export interface PlanDraftTask {
+  key: string;
+  title: string;
+  brief: string;
+  acceptance: string;
+  assigneeAgentId: string | null;
+  priority: Priority;
+  dependsOn: string[];
+}
+
+export interface PlanDraftSchedule {
+  name: string;
+  title: string;
+  brief: string;
+  acceptance: string;
+  assigneeAgentId: string;
+  priority: Priority;
+  autoStart: boolean;
+  cadence: ScheduleCadence;
+  timezone: string;
+}
+
+export interface PlanDraftAppliedTask {
+  id: string;
+  code: string;
+  title: string;
+  assigneeName: string | null;
+  dependsOn: string[];
+}
+
+export interface PlanDraftAppliedSchedule {
+  id: string;
+  name: string;
+  nextRunAt: string;
+}
+
+export interface PlanDraftApplied {
+  tasks: PlanDraftAppliedTask[];
+  schedules: PlanDraftAppliedSchedule[];
+}
+
+export interface PlanDraft {
+  id: string;
+  projectId: string;
+  agentId: string | null;
+  agentName: string;
+  title: string;
+  summary: string;
+  tasks: PlanDraftTask[];
+  schedules: PlanDraftSchedule[];
+  status: 'pending' | 'approved' | 'dismissed';
+  createdAt: string;
+  decidedAt: string | null;
+  applied: PlanDraftApplied | null;
 }
 
 export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';

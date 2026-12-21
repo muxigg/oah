@@ -193,6 +193,19 @@ export function openDatabase(dir: string): DB {
       UNIQUE(schedule_id, scheduled_for)
     );
 
+    CREATE TABLE IF NOT EXISTS plan_drafts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      payload TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      decided_at TEXT,
+      applied TEXT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_agent_id);
@@ -204,6 +217,7 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedules_project ON schedules(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_occurrences_schedule ON schedule_occurrences(schedule_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_plan_drafts_project ON plan_drafts(project_id, created_at);
   `);
   const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
   if (!runColumns.some((column) => column.name === 'runtime')) {

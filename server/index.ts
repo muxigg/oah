@@ -46,6 +46,7 @@ import {
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
+import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -367,6 +368,31 @@ app.post('/api/schedules/:id/run-now', (req, res) => {
   const result = scheduler.runNow(row.id);
   if (!result || !result.task) throw new HttpError(409, '这次定时计划没有创建任务；可能是指定的同事已经离开林地。');
   res.status(201).json(result);
+});
+
+app.post('/api/plan-drafts/:id/approve', (req, res) => {
+  const result = approvePlanDraft(db, req.params.id, new Date());
+  for (const task of result.applied.tasks) {
+    addActivity(db, result.projectId, 'task', `护林人确认启用大雁的计划草案「${result.draft.title}」，创建了任务「${task.title}」。`, {
+      agentId: result.draft.agentId,
+      taskId: task.id,
+    });
+    broadcast('task.created', { taskId: task.id, projectId: result.projectId });
+  }
+  if (result.applied.schedules.length > 0) {
+    addActivity(db, result.projectId, 'note', `护林人确认启用大雁的计划草案「${result.draft.title}」，新增了 ${result.applied.schedules.length} 条定时计划。`, {
+      agentId: result.draft.agentId,
+    });
+  }
+  broadcast('scheduling.updated', { projectId: result.projectId });
+  scheduler.dispatchReadyTasks(result.projectId);
+  res.json(result);
+});
+
+app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
+  const draft = dismissPlanDraft(db, req.params.id, new Date());
+  broadcast('scheduling.updated', { projectId: draft.projectId });
+  res.json(draft);
 });
 
 app.get('/api/projects/:id/workspaces', (req, res) => {
@@ -1440,6 +1466,14 @@ app.post('/api/agent-tools/tasks', (req, res) => {
       };
     }),
   });
+});
+
+app.post('/api/agent-tools/plan-drafts', (req, res) => {
+  const { session, agent } = requireCoordinatorTool(req);
+  const project = requireProject(session.projectId);
+  const draft = createPlanDraft(db, project.id, agent.id, req.body);
+  broadcast('scheduling.updated', { projectId: project.id });
+  res.status(201).json(draft);
 });
 
 const activeTestRuns = new Set<string>();

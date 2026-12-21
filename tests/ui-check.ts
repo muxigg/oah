@@ -11,6 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { openDatabase } from '../server/db';
+import { createPlanDraft } from '../server/planDrafts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -552,10 +554,33 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     log('Task board scheduling panel pauses/resumes and creates then deletes a daily plan');
     await page.locator('.sidebar-nav').getByRole('link', { name: /^任务板/ }).click();
     await page.waitForURL(`${base}/tasks`);
+    const scheduleProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+    const scheduleBundle = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
+    const draftAgent = scheduleBundle.agents.find((agent: any) => !agent.retiredAt);
+    assert.ok(draftAgent, 'an active colleague is available for the draft');
+    const seedDb = openDatabase(path.join(tmp, 'data'));
+    const seededDraft = createPlanDraft(seedDb, scheduleProject.id, draftAgent.id, {
+      title: '发布后的巡检安排',
+      summary: '先把巡检说明补齐，再开始每天检查结果。',
+      tasks: [
+        { key: 'docs', title: '整理发布后的巡检说明', assignee: draftAgent.id },
+        { key: 'check', title: '执行一次巡检并记录结果', assignee: draftAgent.id, dependsOn: ['docs'] },
+      ],
+      schedules: [
+        { name: '发布后每日巡检', title: '检查发布后的结果', assignee: draftAgent.id, autoStart: false, cadence: { type: 'daily', time: '09:30' } },
+      ],
+    });
+    seedDb.close();
     await page.getByRole('button', { name: '自动调度' }).click();
     await page.locator('.scheduling-panel').waitFor();
     assert.match(await page.locator('.scheduling-panel').innerText(), /自动接力/);
-    const scheduleProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+    const draftCard = page.locator('.plan-draft-card').filter({ hasText: '发布后的巡检安排' });
+    await draftCard.waitFor();
+    assert.match(await draftCard.innerText(), /整理发布后的巡检说明/);
+    assert.match(await draftCard.innerText(), /先等 docs/);
+    assert.match(await draftCard.innerText(), /发布后每日巡检/);
+    assert.match(await draftCard.innerText(), /每天 09:30/);
+    await page.screenshot({ path: path.join(outDir, 'ui-plan-draft.png'), fullPage: true });
     await page.getByRole('button', { name: '暂停全部调度' }).click();
     await waitFor('scheduler paused via UI', async () => {
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
@@ -586,6 +611,17 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
       return report.schedules.length === 0;
     });
+    await draftCard.getByRole('button', { name: '确认启用' }).click();
+    await waitFor('plan draft approved via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.planDrafts.some((item: any) => item.id === seededDraft.id && item.status === 'approved');
+    });
+    const approvedReport = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+    assert.ok(approvedReport.schedules.some((item: any) => item.name === '发布后每日巡检'));
+    assert.ok(!approvedReport.planDrafts.some((item: any) => item.id === seededDraft.id && item.status === 'pending'));
+    const bundleAfterDraft = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
+    assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '整理发布后的巡检说明'));
+    assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '执行一次巡检并记录结果'));
 
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');

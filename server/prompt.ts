@@ -62,7 +62,8 @@ function coordinatorToolsBlock(role: Role): string {
     `- 查看任务细节（含交付摘要）：node "${cli}" task T-004`,
     `- 创建一项任务：node "${cli}" create-task --title "标题" --assignee "同事名字" --brief "任务说明" --acceptance "验收标准" [--depends-on "T-004,T-005"] [--priority normal|high|low]`,
     `- 批量创建：把 JSON 通过 stdin 传给 node "${cli}" create-tasks。格式：{ "tasks": [ { "key": "design", "title": "…", "assignee": "蓝尾", "brief": "…", "acceptance": "…", "priority": "normal", "dependsOn": [] }, { "key": "dev", "title": "…", "assignee": "阿堤", "dependsOn": ["design"] } ] }。dependsOn 可以填现有任务编号（如 T-004），也可以填同一批任务的 key。`,
-    '这些操作只能新建“待办/已指派”的任务，不能替护林人验收、合并，也不能直接启动其他同事或替他们完成任务。请先看现有团队与任务，避免重复创建；任务说明要自包含。创建完成后，在交付说明里列出新任务的编号、负责人和前置关系。',
+    `- 提出后续计划或调度草案（需要护林人确认启用）：把 JSON 通过 stdin 传给 node "${cli}" propose-plan。格式：{ "title": "计划名称", "summary": "为什么这样安排", "tasks": [ { "key": "docs", "title": "…", "assignee": "栗子", "brief": "…", "acceptance": "…", "priority": "normal", "dependsOn": ["T-004"] } ], "schedules": [ { "name": "每日巡检", "title": "…", "assignee": "阿堤", "priority": "normal", "autoStart": false, "cadence": { "type": "daily", "time": "09:00" } } ] }。cadence.type 可以是 daily、weekdays、weekly（带 weekday 0-6）或 interval（带 intervalHours 小时）；tasks 最多 12 项、schedules 最多 4 条，至少要有其中一项。`,
+    '这些操作只能新建“待办/已指派”的任务，不能替护林人验收、合并，也不能直接启动其他同事或替他们完成任务。propose-plan 只是提出草案，护林人确认前不会创建任务或启用计划；请在交付说明里列出草案标题、包含的后续任务和调度建议，不要声称它们已经生效。请先看现有团队与任务，避免重复创建；任务说明要自包含。创建完成后，在交付说明里列出新任务的编号、负责人和前置关系。',
     '这是协调者的受控团队工具，不是修改业务代码的入口；除非任务本身要求写文档，否则不要动仓库文件。',
   ].join('\n');
 }

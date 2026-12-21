@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CalendarClock, LoaderCircle, Pause, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import type { Agent, Priority, Schedule, ScheduleCadence, ScheduleOccurrence } from '../../shared/types';
+import { AlertCircle, CalendarClock, Check, LoaderCircle, Pause, Play, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import type { Agent, PlanDraft, Priority, Schedule, ScheduleCadence, ScheduleOccurrence } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { useScheduling } from '../data';
 import { formatDateTime } from '../lib/format';
 import { useUi } from '../ui-context';
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const PRIORITY_LABEL: Record<string, string> = { high: '要紧', normal: '寻常', low: '从容' };
 const STATUS_LABEL: Record<string, string> = {
   started: '已创建并开工',
   created: '已创建任务',
@@ -134,7 +135,26 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
     );
   }
 
+  async function approveDraft(draft: PlanDraft) {
+    if (busy) return;
+    setBusy(`approve-${draft.id}`);
+    try {
+      const result = await api<{ applied: { tasks: unknown[]; schedules: unknown[] } }>('POST', `/api/plan-drafts/${draft.id}/approve`, {});
+      await refresh();
+      toast(`已确认启用「${draft.title}」：新增 ${result.applied.tasks.length} 项任务、${result.applied.schedules.length} 条定时计划。`, 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function dismissDraft(draft: PlanDraft) {
+    return runAction(`dismiss-${draft.id}`, () => api('POST', `/api/plan-drafts/${draft.id}/dismiss`, {}), '已忽略这份计划草案。');
+  }
+
   const report = query.data;
+  const pendingDrafts = report?.planDrafts.filter((draft) => draft.status === 'pending') ?? [];
 
   return (
     <section className="paper-sheet scheduling-panel" aria-label="自动调度">
@@ -190,6 +210,62 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
             {report.config.schedulerPaused ? <span className="is-warn">自动调度已暂停</span> : null}
             {report.state.budgetBlocked ? <span className="is-warn" title={report.state.budgetMessage}><AlertCircle size={12} /> 预算已到上限，自动开工已停</span> : null}
           </div>
+
+          {pendingDrafts.length > 0 ? (
+            <div className="plan-drafts">
+              <div className="scheduling-section-head">
+                <div><div className="eyebrow">PROPOSED PLANS · 待确认草案</div><h3>大雁递来的下一步</h3></div>
+                <span className="plan-draft-count">{pendingDrafts.length} 份待确认</span>
+              </div>
+              {pendingDrafts.map((draft) => (
+                <article key={draft.id} className="plan-draft-card">
+                  <div className="plan-draft-head">
+                    <strong>{draft.title}</strong>
+                    <span>{draft.agentName} 提议 · {formatDateTime(draft.createdAt)}</span>
+                  </div>
+                  {draft.summary ? <p className="plan-draft-summary">{draft.summary}</p> : null}
+                  {draft.tasks.length > 0 ? (
+                    <div className="plan-draft-block">
+                      <span>后续任务 · {draft.tasks.length}</span>
+                      <ul>
+                        {draft.tasks.map((task) => (
+                          <li key={task.key}>
+                            <strong>{task.title}</strong>
+                            <small>
+                              {agents.find((agent) => agent.id === task.assigneeAgentId)?.name ?? '未指派同事'} · {PRIORITY_LABEL[task.priority]}
+                              {task.dependsOn.length > 0 ? ` · 先等 ${task.dependsOn.join('、')}` : ''}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {draft.schedules.length > 0 ? (
+                    <div className="plan-draft-block">
+                      <span>定时计划 · {draft.schedules.length}</span>
+                      <ul>
+                        {draft.schedules.map((schedule) => (
+                          <li key={`${schedule.name}-${schedule.title}`}>
+                            <strong>{schedule.name}：{schedule.title}</strong>
+                            <small>
+                              {cadenceLabel(schedule.cadence)} · {agents.find((agent) => agent.id === schedule.assigneeAgentId)?.name ?? '未知同事'}
+                              {schedule.autoStart ? ' · 创建后立即开工' : ' · 只创建任务'}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  <div className="plan-draft-actions">
+                    <button type="button" className="btn btn-quiet" disabled={Boolean(busy)} onClick={() => void dismissDraft(draft)}>忽略</button>
+                    <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void approveDraft(draft)}>
+                      {busy === `approve-${draft.id}` ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />} 确认启用
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
 
           <div className="scheduling-section-head">
             <div><div className="eyebrow">SCHEDULED TASKS · 定时任务</div><h3>按时间种下任务</h3></div>

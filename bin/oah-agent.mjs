@@ -2,7 +2,8 @@
 /**
  * 林地 · 协调者的受控团队工具。
  * The workbench injects OAH_CONTROL_URL and an ephemeral OAH_AGENT_BADGE into a coordinator run.
- * This CLI only knows how to inspect the team/tasks and create assigned todo tasks with dependencies.
+ * This CLI can inspect the team/tasks, create assigned todo tasks with dependencies,
+ * and submit follow-up plan/schedule drafts for the keeper to confirm.
  */
 import fs from 'node:fs';
 
@@ -22,11 +23,14 @@ function usage(exitCode = 0) {
     '  node oah-agent.mjs create-task --title "..." --assignee "名字" [--brief "..."] [--acceptance "..."]',
     '                                  [--depends-on "T-004,T-005"] [--priority low|normal|high]',
     '  node oah-agent.mjs create-tasks                 从 stdin 读取 { "tasks": [...] } 或任务数组，批量创建',
+    '  node oah-agent.mjs propose-plan                 从 stdin 读取后续计划/调度草案，提交给护林人确认',
+    '                                                  格式：{ "title": "...", "summary": "...", "tasks": [...], "schedules": [...] }',
     '',
     '说明：',
     '  - dependsOn 可填现有任务编号（如 T-004）或同一批任务的 key。',
     '  - 也可以用 --brief-file / --acceptance-file 指定 UTF-8 文本文件。',
     '  - 只能创建待办任务并指派同事；验收、合并、启动任务仍由护林人决定。',
+    '  - propose-plan 只会提交草案，护林人确认前不会创建任务，也不会启用定时计划。',
   ].join('\n');
   (exitCode === 0 ? process.stdout : process.stderr).write(text + '\n');
   process.exit(exitCode);
@@ -174,6 +178,30 @@ async function main() {
     for (const created of result.tasks) {
       console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}`);
     }
+    return;
+  }
+
+  if (command === 'propose-plan') {
+    const raw = fs.readFileSync(0, 'utf8').trim();
+    if (!raw) {
+      console.error('propose-plan 需要从 stdin 读取 JSON 草案。');
+      process.exit(2);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      console.error('stdin 里的 JSON 无法解析：' + error.message);
+      process.exit(2);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      console.error('草案应为 JSON 对象：{ "title": "...", "summary": "...", "tasks": [...], "schedules": [...] }。');
+      process.exit(2);
+    }
+    const draft = await api('POST', '/api/agent-tools/plan-drafts', parsed);
+    console.log(`已提交计划草案「${draft.title}」，等待护林人确认启用。`);
+    console.log(`草案 ID：${draft.id}`);
+    console.log(`包含后续任务 ${draft.tasks.length} 项、定时计划 ${draft.schedules.length} 条。确认前不会创建任务或启用计划。`);
     return;
   }
 
