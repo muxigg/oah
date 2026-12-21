@@ -549,6 +549,44 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('button', { name: '春季主题' }).click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'spring');
 
+    log('Task board scheduling panel pauses/resumes and creates then deletes a daily plan');
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^任务板/ }).click();
+    await page.waitForURL(`${base}/tasks`);
+    await page.getByRole('button', { name: '自动调度' }).click();
+    await page.locator('.scheduling-panel').waitFor();
+    assert.match(await page.locator('.scheduling-panel').innerText(), /自动接力/);
+    const scheduleProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+    await page.getByRole('button', { name: '暂停全部调度' }).click();
+    await waitFor('scheduler paused via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.config.schedulerPaused === true;
+    });
+    await page.getByRole('button', { name: '恢复全部调度' }).click();
+    await waitFor('scheduler resumed via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.config.schedulerPaused === false;
+    });
+    await page.getByRole('button', { name: '新建计划' }).click();
+    await page.getByLabel('计划名称').fill('界面定时巡检');
+    await page.getByLabel('任务标题').fill('界面定时巡检任务');
+    await page.getByLabel('交给谁').selectOption({ index: 0 });
+    await page.getByLabel('时间（本机时区）').fill('09:30');
+    await page.locator('.schedule-create-row input[type="checkbox"]').uncheck();
+    await page.getByRole('button', { name: '创建定时计划' }).click();
+    await waitFor('daily schedule created via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.schedules.some((item: any) => item.name === '界面定时巡检');
+    });
+    await page.locator('.schedule-card').filter({ hasText: '界面定时巡检' }).waitFor();
+    assert.match(await page.locator('.schedule-card').filter({ hasText: '界面定时巡检' }).innerText(), /每天 09:30/);
+    await page.screenshot({ path: path.join(outDir, 'ui-scheduling.png'), fullPage: true });
+    page.once('dialog', async (confirm) => confirm.accept());
+    await page.getByRole('button', { name: '删除定时计划 界面定时巡检' }).click();
+    await waitFor('daily schedule deleted via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.schedules.length === 0;
+    });
+
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');
   } catch (error) {

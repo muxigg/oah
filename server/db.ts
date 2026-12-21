@@ -41,7 +41,10 @@ export function openDatabase(dir: string): DB {
       budget_tokens INTEGER,
       budget_cost_usd REAL,
       test_command TEXT NOT NULL DEFAULT 'npm test',
-      test_install TEXT NOT NULL DEFAULT 'auto'
+      test_install TEXT NOT NULL DEFAULT 'auto',
+      auto_dispatch INTEGER NOT NULL DEFAULT 0,
+      max_concurrent_runs INTEGER NOT NULL DEFAULT 1,
+      scheduler_paused INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS roles (
@@ -157,6 +160,39 @@ export function openDatabase(dir: string): DB {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS schedules (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      brief TEXT NOT NULL DEFAULT '',
+      acceptance TEXT NOT NULL DEFAULT '',
+      assignee_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      priority TEXT NOT NULL DEFAULT 'normal',
+      auto_start INTEGER NOT NULL DEFAULT 1,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      cadence TEXT NOT NULL,
+      timezone TEXT NOT NULL DEFAULT '',
+      next_run_at TEXT NOT NULL,
+      last_run_at TEXT,
+      last_task_id TEXT,
+      last_status TEXT,
+      last_error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS schedule_occurrences (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+      scheduled_for TEXT NOT NULL,
+      status TEXT NOT NULL,
+      task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+      error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(schedule_id, scheduled_for)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_agent_id);
@@ -166,6 +202,8 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
     CREATE INDEX IF NOT EXISTS idx_review_comments_task_run ON review_comments(task_id, run_id);
     CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id);
+    CREATE INDEX IF NOT EXISTS idx_schedules_project ON schedules(project_id);
+    CREATE INDEX IF NOT EXISTS idx_schedule_occurrences_schedule ON schedule_occurrences(schedule_id, created_at);
   `);
   const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
   if (!runColumns.some((column) => column.name === 'runtime')) {
@@ -186,6 +224,15 @@ export function openDatabase(dir: string): DB {
   }
   if (!projectColumns.some((column) => column.name === 'test_install')) {
     db.exec("ALTER TABLE projects ADD COLUMN test_install TEXT NOT NULL DEFAULT 'auto'");
+  }
+  if (!projectColumns.some((column) => column.name === 'auto_dispatch')) {
+    db.exec('ALTER TABLE projects ADD COLUMN auto_dispatch INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!projectColumns.some((column) => column.name === 'max_concurrent_runs')) {
+    db.exec('ALTER TABLE projects ADD COLUMN max_concurrent_runs INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!projectColumns.some((column) => column.name === 'scheduler_paused')) {
+    db.exec('ALTER TABLE projects ADD COLUMN scheduler_paused INTEGER NOT NULL DEFAULT 0');
   }
   const taskColumns = db.prepare('PRAGMA table_info(tasks)').all() as any[];
   if (!taskColumns.some((column) => column.name === 'depends_on')) {
@@ -243,6 +290,9 @@ export function mapProject(r: any): Project {
     budgetCostUsd: r.budget_cost_usd ?? null,
     testCommand: r.test_command || 'npm test',
     testInstall: r.test_install || 'auto',
+    autoDispatchEnabled: Boolean(r.auto_dispatch),
+    maxConcurrentRuns: Number(r.max_concurrent_runs) || 1,
+    schedulerPaused: Boolean(r.scheduler_paused),
   };
 }
 

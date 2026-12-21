@@ -8,6 +8,7 @@ import type {
   DiagnosticsReport,
   ProjectBundle,
   RuntimeInfo,
+  SchedulingReport,
   TaskDetail,
   UsageReport,
   WorkspaceReport,
@@ -79,6 +80,14 @@ export function useDiagnostics() {
     queryKey: ['diagnostics'],
     queryFn: () => api<DiagnosticsReport>('GET', '/api/diagnostics'),
     staleTime: 5_000,
+  });
+}
+
+export function useScheduling(projectId: string | null) {
+  return useQuery({
+    queryKey: ['scheduling', projectId],
+    queryFn: () => api<SchedulingReport>('GET', `/api/projects/${projectId}/scheduling`),
+    enabled: Boolean(projectId),
   });
 }
 

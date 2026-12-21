@@ -106,6 +106,12 @@ export class RunManager {
     return this.active.size;
   }
 
+  activeRunCountForProject(projectId: string): number {
+    let n = 0;
+    for (const active of this.active.values()) if (active.projectId === projectId) n++;
+    return n;
+  }
+
   isRunning(runId: string): boolean {
     return this.active.has(runId);
   }

@@ -4,7 +4,7 @@
 
 ![林地首页](docs/previews/overview.png)
 
-更多预览：[任务板](docs/previews/task-board.png) · [任务搜索](docs/previews/task-search.png) · [Ctrl+K 命令面板](docs/previews/command-palette.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事月报](docs/previews/agent-monthly.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [空林地](docs/previews/empty-habitat.png) · [新手路线](docs/previews/onboarding.png) · [验收清单](docs/previews/acceptance-checklist.png) · [Diff 行内意见](docs/previews/inline-comments.png) · [野外记录摘要](docs/previews/field-notes.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [林地年轮](docs/previews/year-rings.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png) · [项目设置](docs/previews/project-settings.png) · [工作树与磁盘清理](docs/previews/workspace-cleanup.png) · [秋日配色](docs/previews/autumn-theme.png) · [系统诊断](docs/previews/diagnostics.png)
+更多预览：[任务板](docs/previews/task-board.png) · [任务搜索](docs/previews/task-search.png) · [自动调度](docs/previews/scheduling.png) · [Ctrl+K 命令面板](docs/previews/command-palette.png) · [岗位图鉴](docs/previews/role-guide.png) · [同事档案（DSH · DeepSeek-V4.1-Flash）](docs/previews/colleague-dsh.png) · [同事月报](docs/previews/agent-monthly.png) · [同事离职](docs/previews/agent-retired.png) · [自定义岗位的扩展物种](docs/previews/custom-role-species.png) · [空林地](docs/previews/empty-habitat.png) · [新手路线](docs/previews/onboarding.png) · [验收清单](docs/previews/acceptance-checklist.png) · [Diff 行内意见](docs/previews/inline-comments.png) · [野外记录摘要](docs/previews/field-notes.png) · [带前置依赖的任务](docs/previews/task-dependencies.png) · [岗位工具白名单与文件沙箱](docs/previews/role-permissions.png) · [权限体检](docs/previews/permission-risks.png) · [任务编辑](docs/previews/task-edit.png) · [归档架](docs/previews/archive.png) · [用量账本](docs/previews/usage.png) · [林地年轮](docs/previews/year-rings.png) · [预算告警](docs/previews/usage-budget-alert.png) · [运行方式管理](docs/previews/runtimes.png) · [备份与恢复](docs/previews/backups.png) · [项目设置](docs/previews/project-settings.png) · [工作树与磁盘清理](docs/previews/workspace-cleanup.png) · [秋日配色](docs/previews/autumn-theme.png) · [系统诊断](docs/previews/diagnostics.png)
 
 > 当前是自用 MVP：单机、单人、本地运行。目标是先把「有角色、有边界、有交付」的最小闭环跑顺，不是复刻 Orca 的全部功能。
 
@@ -49,6 +49,7 @@
 - **四时主题**：侧边栏底部可以选择春、夏、秋、冬四种配色，分别偏新芽浅草、浓荫日光、落叶暖金和霜蓝静雪。选择写入浏览器本地存储，刷新后保持；四种主题都会改变主色、纸面与强调色，不改变任何数据。没有夜间模式。
 - **任务搜索、筛选与快速跳转**：任务板顶部可以按编号、标题、说明、验收标准或负责人搜索，按负责人（含未指派、已离职）和急缓筛选，筛选条件写入 URL；无结果时可一键清除。按 **Ctrl+K**打开全局命令面板（侧边栏不再放搜索框），可跳转到任意页面、安排新任务/招募同事、或按任务编号、标题、同事、岗位搜索并回车打开；支持 ↑↓ 选择、Enter 打开、Esc 关闭。
 - **界面整理**：左侧主菜单只保留栖息地、任务板、归档架、用量账本、运行方式、角色图鉴；备份、项目设置、系统诊断收进侧边栏底部的三个小图标入口（悬停显示名称），移除侧栏搜索框（Ctrl+K 仍可唤起命令面板）。各页面统一页头和区块间距；栖息地首页的区块间距统一为 48px，用量账本各区块统一为 20px，任务板标题—筛选—看板—脚注分别为 24 / 16 / 24px。任务板每列默认显示 3 项，超出时提供「展开其余 N 项 / 收起，只看最近三项」，已完成任务很多时不再把页面拉长。
+- **自动调度与定时任务**：任务板头部的「自动调度」面板可以开启项目级自动接力（默认关闭）、设置同时运行上限 1–5、暂停/恢复全部调度；面板会显示当前运行数、可接力任务数与预算阻塞提示。自动接力只启动已指派、依赖全部验收通过且在并发名额内的任务，同一同事同时只接一项；预算到上限时停止自动开工，任务到「待验收」就停下，不会自动验收或合并。定时计划支持每天、工作日、每周和每隔 N 小时，按任务模板创建任务，可设置创建后立即开工、立即运行一次、暂停/启用、删除，并显示下次运行、最近结果与任务链接。计划只在林地服务运行时触发，错过的触发会记录为跳过而不会补跑；每次触发有唯一记录防止重复。
 - **本地实时界面**：通过 SSE 自动刷新状态、日志、看板和同事卡片；所有数据保存在本机。
 
 ## 快速开始
@@ -163,7 +164,7 @@ pnpm test:ui       # 用本机 Edge 驱动真实界面走完整流程
 - **DSH 0.3.0-rc.4 · 河狸阿堤 · T-017（自动 ACL 修复回归）**：全新 worktree 未做任何手工权限操作，工作台启动前自动补齐权限并记录 `worktree-acl-autofix.jsonl`；任务随后通过 `oah-test.mjs` 在 WSL 隔离副本跑出 **退出码 0、58/58 通过**，没有遇到 `sandbox-local` / `WRITE_OWNER` / ACL 错误，工作树未产生文件改动。**已验收**。
 - **Claude Code 2.1.126 · 松鼠小柯 · T-018（接入自检）**：从「运行方式」页的一键入口招募（无需改配置）；真实任务输出 `Claude Code 已接入林地。`，1 个回合、**8,308 token**、费用约 **$0.05**，工作树无改动。**已验收**。Claude Code 的 token 与费用已进入用量账本；当前 7 位演示同事中 6 位 DSH，1 位 Claude Code。
 - **DSH 0.1 / 0.3 早期 · 松鼠栗子 · T-003** 与**历史 · 河狸阿堤 · T-001**：T-003 的 README 改写与 T-001 的 Claude Code 标签实现都已验收合并。切换 DSH 前 6 位演示同事全部使用 DSH + `deepseek-flash`；现在新增 Claude Code 同事「小柯」。
-- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（30 组，含按需示例项目接口测试；另含交付摘要 Markdown 与运行失败诊断单元测试，用量统计测试同时核对按日序列合计等于总运行数，系统诊断检查汇总、行内意见持久化、锚点校验与新一轮隔离、验收清单勾选/重置、工作树占用报告与清理后历史 diff、项目测试设置校验与自定义命令、权限体检组合、数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；`pnpm test:ui` 用通知探针覆盖了开启开关、待验收通知和预算提醒，并覆盖空林地的三步说明与示例入口、已有项目后的新手路线四步与招募后打勾、同事档案月报（2 轮、100%、最近交付）、任务板搜索/无结果/清除、Ctrl+K 命令面板按同事和任务编号跳转、野外记录摘要（工具次数与发言数）、任务验收后一键复制交付摘要并读取剪贴板验证、用量页年轮热力图与 14 天柱状图、四时主题切换与刷新持久化（无夜间模式）、侧栏六个主菜单与三个图标入口、任务板已完成列默认只显示三项并可展开/收起，以及完整主流程（含验收清单、给 diff 行添加行内意见并写进退回意见、第二轮清空旧意见、验收后只读记录）之后的运行方式管理、Claude 招募入口与权限警告、狐狸扩展物种岗位、同事离职/重新邀请、项目测试设置保存、工作树清理后历史 diff、备份创建/恢复/恢复前快照删除、系统诊断页。真实诊断页在 Node 24.24.0 上显示 9 项正常、1 项信息（Codex 未登录）、0 项留意或错误：DSH 0.3.0-rc.4、Claude Code 2.1.126、SQLite 完整性通过（SQLite 3.54.1）、2 份备份、磁盘可用约 719.7 GB、WSL Node 24.14.0 与 pnpm 11.24.0 均可用。
+- **自动化**：Windows Node 升级到 `24.24.0` 后，`pnpm install --frozen-lockfile`、构建、`pnpm test`（32 组，含按需示例项目接口测试；另含交付摘要 Markdown 与运行失败诊断单元测试，用量统计测试同时核对按日序列合计等于总运行数，系统诊断检查汇总、行内意见持久化、锚点校验与新一轮隔离、验收清单勾选/重置、工作树占用报告与清理后历史 diff、项目测试设置校验与自定义命令、权限体检组合、数据库备份创建/下载/恢复/恢复前快照、扩展物种创建自定义岗位、同事离职/重新邀请与未完成任务拦截、Claude Code 岗位工具映射、Windows 工作树 ACL 自动修复幂等/失败兜底、时间范围/预算告警、WSL 隔离测试、任务编辑、归档/恢复门禁、用量统计、岗位工具白名单/沙箱策略持久化、受控测试令牌鉴权）和 `pnpm test:ui` 全部通过；`pnpm test:ui` 用通知探针覆盖了开启开关、待验收通知和预算提醒，并覆盖空林地的三步说明与示例入口、已有项目后的新手路线四步与招募后打勾、同事档案月报（2 轮、100%、最近交付）、任务板搜索/无结果/清除、Ctrl+K 命令面板按同事和任务编号跳转、野外记录摘要（工具次数与发言数）、任务验收后一键复制交付摘要并读取剪贴板验证、用量页年轮热力图与 14 天柱状图、四时主题切换与刷新持久化（无夜间模式）、侧栏六个主菜单与三个图标入口、任务板已完成列默认只显示三项并可展开/收起、自动调度面板暂停/恢复与创建/删除每日计划、定时计划立即运行/真实到点触发/防重复，以及自动接力的暂停/并发/预算与人工验收门禁，以及完整主流程（含验收清单、给 diff 行添加行内意见并写进退回意见、第二轮清空旧意见、验收后只读记录）之后的运行方式管理、Claude 招募入口与权限警告、狐狸扩展物种岗位、同事离职/重新邀请、项目测试设置保存、工作树清理后历史 diff、备份创建/恢复/恢复前快照删除、系统诊断页。真实诊断页在 Node 24.24.0 上显示 9 项正常、1 项信息（Codex 未登录）、0 项留意或错误：DSH 0.3.0-rc.4、Claude Code 2.1.126、SQLite 完整性通过（SQLite 3.54.1）、2 份备份、磁盘可用约 719.7 GB、WSL Node 24.14.0 与 pnpm 11.24.0 均可用。
 - **真实界面与真实数据验证**：用本机 Edge 在任务详情把 T-015 从「整理发布前检查清单」编辑为「…（更新）」并改为「要紧」；在 T-001 上点归档后跳到归档架并成功恢复；随后归档 T-001～T-010，归档架显示 10 项。用量账本读取到 **25 轮真实运行（24 成功、1 失败、283 回合、31 分 56 秒、80,364 token、3 条运行带费用合计 $2.95）**，与接口汇总一致。浏览器实测了运行方式页、Claude Code 一键招募、5 个时间范围选项、自定义日期倒置提示、预算编辑保存（30 轮 / 100,000 Token / $5）和三类超预算告警，页面无运行时错误。演示预算目前运行轮次用到 25/30（83%）、Token 80,364/100,000（80%），两项都显示“接近预算”。T-016 之后真实验证了 WSL 隔离副本测试，T-017 验证了自动 ACL 修复，T-018 验证了 Claude Code 接入。浏览器实测让 Claude 同事「小柯」离职（状态变为已离职、从在岗名册隐藏），再重新邀请回林地，最终恢复在岗。浏览器还实测了「创造一个自定义岗位」窗口的 12 个物种选项（含狐狸、野兔、刺猬、水獭的专属画像和扩展天性提示）。浏览器实测了备份页：服务启动后自动生成当日快照；点「立即备份」得到第二个快照；在备份后新增一个标记岗位，再从手动备份恢复后标记岗位被撤销；恢复前快照自动出现并可通过页面删除，最终留下手动和每日自动两份快照。浏览器实测了权限体检：河狸 + DSH 不显示多余警告；切到 Claude Code 后出现“运行命令不受文件沙箱约束”红色提示；猫头鹰 + DSH 显示“只读 + 运行命令”；岗位编辑页把沙箱改成只读后同时提示只读命令、改文件与只读冲突、Claude Code 无文件沙箱。浏览器实测了「项目设置」页：6 种依赖安装方式可选；把测试命令改为 `node --test`、依赖安装改为“不安装依赖”，保存并刷新后仍生效；再恢复为 `npm test` + 自动识别。浏览器实测了工作树清理：清理前显示 18 个工作树、18 个可清理、2.0 MB；确认后全部清理成功、释放 2,123,477 字节，worktree 列表只剩主仓库；`oah/t-001-*`、`oah/t-015-*` 等分支仍在，T-015 的 1 个文件、2,038 字符历史 diff 与清理前完全一致。
 
 测试里没有替用户做自动验收，也没有为了看起来通过而删减日志：早期失败过的一轮（例如第一次 DSH 因 Windows 命令行参数里的换行报错）仍保留在数据库历史里。
@@ -191,11 +192,16 @@ data/           运行数据（已 gitignore；首次启动自动生成）
 现在有了**受控的协调者派工**和**简单任务依赖**，但还不是一个全自动的「AI 公司」：
 
 - 大雁能看团队/任务板，能新建已指派、带依赖的待办任务；不能验收、合并、启动其他同事或修改任务状态；
-- 依赖只有「完成后才能开工」这一种门禁。验收时可以勾选自动接力，但它只启动**直接后继**中已指派、前置全部满足的任务；没有全自动触发或链条继续自动验收；
+- 依赖只有「完成后才能开工」一种门禁。验收时可以勾选一次性自动接力，或开启项目级「自动接力」让调度器在并发名额内启动全部已就绪任务；自动接力不会自动验收、合并或自动重试失败任务。定时计划仅在林地服务运行时触发，错过的计划会记录跳过而不会补跑。
 - DSH 的工具白名单与文件沙箱现在会真实执行，内置岗位默认不再使用完全权限。Claude Code 已按岗位传 `--tools` 白名单，但命令权限仍是 `bypassPermissions`，没有 DSH 的文件沙箱；Codex 不受岗位白名单约束且未实测。受控测试执行器有 WSL 时用临时副本隔离（真实工作树不被测试修改），但 WSL 仍可访问 `/mnt` 与网络，不是强安全边界；无 WSL 时会退回本机工作树。Windows 沙箱不限制网络与进程可见性。
-- 还没有定时任务、外部连接器、移动端、多用户权限、拖拽看板、任务删除；归档是单个任务的收起/恢复。同事目前是离职归档与重新邀请，不提供物理删除（历史仍保留）。用量账本有时间和预算、年轮趋势与浏览器预算提醒，但还没有 CSV/PDF 导出；费用仍无 DSH 精确金额。
+- 还没有外部连接器、移动端、多用户权限、拖拽看板、任务删除；归档是单个任务的收起/恢复。同事目前是离职归档与重新邀请，不提供物理删除（历史仍保留）。用量账本有时间和预算、年轮趋势与浏览器预算提醒，但还没有 CSV/PDF 导出；费用仍无 DSH 精确金额。
 
 建议的下一步顺序：
+
+1. 发布前 Windows 原生安全基线与易安装发行包（不强制 Docker/WSL，默认收紧 Agent 权限并将测试改为本机临时副本）；
+2. 用量账本支持数据导出；若 DSH 后续版本返回精确费用字段再接上；
+3. 把「运行方式」页继续扩展成通用接入向导：支持 ACP 兼容 Agent、通用 CLI / HTTP API 模板；
+4. 调度的下一阶段：允许大雁提出计划草案、失败退避重试、时段与每日上限、托盘常驻/登录自启、可选的高级 Cron 规则；以及桌面壳、外部连接器与任务永久删除。
 
 1. 把 WSL 临时副本进一步换成真正隔离 `/mnt` 与网络的容器；当前已支持在副本里自动安装 npm/pnpm 依赖、构建原生依赖和配置单行测试命令；
 2. 用量账本支持数据导出；若 DSH 后续版本返回精确费用字段再接上；

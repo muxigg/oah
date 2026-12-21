@@ -1501,3 +1501,349 @@
   border-color: var(--line-strong);
   background: rgba(255, 253, 247, 0.66);
 }
+
+/* -------------------------------- scheduling -------------------------------- */
+
+.board-scheduling-button.is-active {
+  color: var(--ink);
+  border-color: rgba(70, 103, 78, 0.3);
+  background: rgba(226, 235, 219, 0.6);
+}
+
+.scheduling-panel {
+  margin-bottom: 16px;
+  padding: 20px 22px;
+}
+
+.scheduling-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.scheduling-head h2 {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.scheduling-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.scheduling-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scheduling-close:hover {
+  color: var(--ink);
+  border-color: var(--line);
+  background: rgba(255, 253, 247, 0.45);
+}
+
+.scheduling-loading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.scheduling-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.32);
+}
+
+.scheduling-check {
+  display: flex;
+  flex: 1 1 300px;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.scheduling-check input[type="checkbox"] {
+  flex: none;
+  margin-top: 4px;
+  accent-color: var(--moss);
+}
+
+.scheduling-check strong {
+  display: block;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.scheduling-check small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.scheduling-concurrency {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.scheduling-concurrency select {
+  padding: 5px 8px;
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 253, 247, 0.55);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+}
+
+.scheduling-pause {
+  padding: 7px 11px;
+  font-size: 10.5px;
+}
+
+.scheduling-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.scheduling-state strong {
+  color: var(--ink-2);
+}
+
+.scheduling-state .is-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #946426;
+}
+
+.scheduling-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.scheduling-section-head h3 {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.schedule-creator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.28);
+}
+
+.schedule-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.schedule-form-grid label,
+.schedule-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.schedule-form-grid input,
+.schedule-form-grid select,
+.schedule-wide textarea {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 253, 247, 0.55);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.schedule-wide textarea {
+  resize: vertical;
+}
+
+.schedule-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.schedule-create-row .scheduling-check {
+  flex: 1 1 280px;
+}
+
+.schedule-empty {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.schedule-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 253, 247, 0.28);
+}
+
+.schedule-card.is-paused {
+  opacity: 0.75;
+}
+
+.schedule-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.schedule-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.schedule-card-top strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.schedule-cadence,
+.schedule-badge {
+  padding: 2px 7px;
+  color: var(--moss);
+  border-radius: 99px;
+  background: rgba(219, 232, 207, 0.55);
+  font-size: 9.5px;
+}
+
+.schedule-badge {
+  color: #8a6529;
+  background: rgba(234, 220, 190, 0.65);
+}
+
+.schedule-task-title {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.schedule-meta,
+.schedule-last {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.schedule-last.is-warn {
+  color: #946426;
+}
+
+.schedule-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  max-width: 205px;
+}
+
+.schedule-actions .btn {
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
+.schedule-delete {
+  color: var(--rust);
+}
+
+@media (max-width: 1000px) {
+  .schedule-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .schedule-card {
+    flex-direction: column;
+  }
+
+  .schedule-actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .schedule-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

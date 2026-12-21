@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronDown, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Search, Sprout } from 'lucide-react';
+import { ArrowRight, CalendarClock, ChevronDown, ClipboardPlus, Feather, Inbox, Leaf, ScrollText, Search, Sprout } from 'lucide-react';
 import type { TaskSummary } from '../../shared/types';
 import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
 import { useUi } from '../ui-context';
 import { roleForAgent } from '../lib/agents';
 import { TaskCard } from '../components/TaskCard';
 import { FieldStamp } from '../components/FieldStamp';
+import { SchedulingPanel } from '../components/SchedulingPanel';
 
 const PRIORITY_WEIGHT: Record<string, number> = { high: 0, normal: 1, low: 2 };
 const COLUMN_PREVIEW_LIMIT = 3;
@@ -92,6 +93,7 @@ export default function TaskBoard() {
   const assigneeFilter = searchParams.get('assignee') ?? 'all';
   const priorityFilter = searchParams.get('priority') ?? 'all';
   const [expandedColumns, setExpandedColumns] = useState<Record<string, boolean>>({});
+  const [showScheduling, setShowScheduling] = useState(false);
 
   if (!currentProjectId && !bootstrap.isLoading) {
     return (
@@ -157,11 +159,16 @@ export default function TaskBoard() {
             <strong>{String(tasks.filter((t) => t.status !== 'done').length).padStart(2, '0')}</strong>
             <small>件任务</small>
           </div>
+          <button type="button" className={`btn btn-quiet board-scheduling-button ${showScheduling ? 'is-active' : ''}`} aria-expanded={showScheduling} onClick={() => setShowScheduling((value) => !value)}>
+            <CalendarClock size={17} /> 自动调度
+          </button>
           <button type="button" className="btn btn-primary btn-large" onClick={() => openDialog({ type: 'new-task' })}>
             <ClipboardPlus size={19} strokeWidth={1.8} /> 安排新任务
           </button>
         </div>
       </header>
+
+      {showScheduling ? <SchedulingPanel projectId={project.id} agents={agents} onClose={() => setShowScheduling(false)} /> : null}
 
       <div className="board-filters reveal reveal-delay-1">
         <label className="board-search">

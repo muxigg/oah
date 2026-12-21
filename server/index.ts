@@ -45,6 +45,7 @@ import {
 } from './backups';
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { getDiagnostics } from './diagnostics';
+import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -52,6 +53,7 @@ import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
 import type {
   ProjectBundle,
+  ScheduleCadence,
   TaskDetail,
   TaskDiff,
   UsageByAgent,
@@ -86,6 +88,7 @@ function broadcast(reason: string, payload: Record<string, unknown> = {}): void 
 }
 
 const manager = new RunManager(db, dir, broadcast);
+const scheduler = new Scheduler(db, manager, broadcast);
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
@@ -243,6 +246,127 @@ app.patch('/api/projects/:id/test-settings', (req, res) => {
   );
   broadcast('project.updated', { projectId: project.id });
   res.json(getProject(db, project.id));
+});
+
+const scheduleCadenceSchema = z.object({
+  type: z.enum(['daily', 'weekdays', 'weekly', 'interval']),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间请使用 24 小时制 HH:mm').optional(),
+  weekday: z.number().int().min(0).max(6).optional(),
+  intervalHours: z.number().min(0.001).max(168).optional(),
+});
+
+const scheduleCreateSchema = z.object({
+  name: z.string().trim().min(1, '请给定时计划起个名字').max(60, '名字不要超过 60 个字'),
+  title: z.string().trim().min(1, '请填写定时任务标题').max(100, '任务标题不要超过 100 个字'),
+  brief: z.string().trim().max(20_000).optional().default(''),
+  acceptance: z.string().trim().max(12_000).optional().default(''),
+  assigneeAgentId: z.string().min(1, '请选择一位同事'),
+  priority: z.enum(['low', 'normal', 'high']).optional().default('normal'),
+  autoStart: z.boolean().optional().default(true),
+  cadence: scheduleCadenceSchema,
+  timezone: z.string().trim().max(80).optional().default(''),
+});
+
+function normalizeScheduleCadence(cadence: z.infer<typeof scheduleCadenceSchema>): ScheduleCadence {
+  if (cadence.type === 'interval') return { type: 'interval', intervalHours: cadence.intervalHours ?? 1 };
+  if (cadence.type === 'weekly') return { type: 'weekly', time: cadence.time ?? '09:00', weekday: cadence.weekday ?? 1 };
+  return { type: cadence.type, time: cadence.time ?? '09:00' };
+}
+
+app.get('/api/projects/:id/scheduling', (req, res) => {
+  const project = requireProject(req.params.id);
+  const report = getSchedulingReport(db, manager, project.id);
+  if (!report) throw new HttpError(404, '没有找到这片栖息地。');
+  res.json(report);
+});
+
+app.patch('/api/projects/:id/scheduling-config', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(
+    z.object({
+      autoDispatchEnabled: z.boolean().optional(),
+      maxConcurrentRuns: z.number().int().min(1).max(5).optional(),
+      schedulerPaused: z.boolean().optional(),
+    }),
+    req.body ?? {},
+  );
+  const next = {
+    autoDispatchEnabled: body.autoDispatchEnabled ?? project.autoDispatchEnabled,
+    maxConcurrentRuns: body.maxConcurrentRuns ?? project.maxConcurrentRuns,
+    schedulerPaused: body.schedulerPaused ?? project.schedulerPaused,
+  };
+  db.prepare('UPDATE projects SET auto_dispatch = ?, max_concurrent_runs = ?, scheduler_paused = ? WHERE id = ?').run(
+    next.autoDispatchEnabled ? 1 : 0,
+    next.maxConcurrentRuns,
+    next.schedulerPaused ? 1 : 0,
+    project.id,
+  );
+  broadcast('project.updated', { projectId: project.id });
+  broadcast('scheduling.updated', { projectId: project.id });
+  scheduler.tick();
+  res.json(getSchedulingReport(db, manager, project.id));
+});
+
+app.post('/api/projects/:id/schedules', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(scheduleCreateSchema, req.body);
+  const assignee = getAgent(db, body.assigneeAgentId);
+  if (!assignee || assignee.projectId !== project.id) throw new HttpError(400, '指定的同事不属于这个栖息地。');
+  if (assignee.retiredAt) throw new HttpError(400, `同事「${assignee.name}」已经离开林地，不能再接受定时任务。`);
+  const cadence = normalizeScheduleCadence(body.cadence);
+  const id = randomUUID();
+  const stamp = nowIso();
+  const nextRunAt = nextScheduleRun(cadence, new Date());
+  const timezone = body.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+  db.prepare(
+    `INSERT INTO schedules (id, project_id, name, title, brief, acceptance, assignee_agent_id, priority, auto_start, enabled, cadence, timezone, next_run_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    project.id,
+    body.name,
+    body.title,
+    body.brief,
+    body.acceptance,
+    assignee.id,
+    body.priority,
+    body.autoStart ? 1 : 0,
+    JSON.stringify(cadence),
+    timezone,
+    nextRunAt,
+    stamp,
+    stamp,
+  );
+  broadcast('scheduling.updated', { projectId: project.id });
+  res.status(201).json(mapSchedule(db.prepare('SELECT * FROM schedules WHERE id = ?').get(id)));
+});
+
+app.patch('/api/schedules/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM schedules WHERE id = ?').get(req.params.id) as any;
+  if (!row) throw new HttpError(404, '没有找到这项定时计划。');
+  const body = parse(z.object({ enabled: z.boolean() }), req.body ?? {});
+  const schedule = mapSchedule(row);
+  const stamp = nowIso();
+  const nextRunAt = body.enabled ? nextScheduleRun(schedule.cadence, new Date()) : schedule.nextRunAt;
+  db.prepare('UPDATE schedules SET enabled = ?, next_run_at = ?, updated_at = ? WHERE id = ?').run(body.enabled ? 1 : 0, nextRunAt, stamp, schedule.id);
+  broadcast('scheduling.updated', { projectId: schedule.projectId });
+  res.json(mapSchedule(db.prepare('SELECT * FROM schedules WHERE id = ?').get(schedule.id)));
+});
+
+app.delete('/api/schedules/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM schedules WHERE id = ?').get(req.params.id) as any;
+  if (!row) throw new HttpError(404, '没有找到这项定时计划。');
+  db.prepare('DELETE FROM schedules WHERE id = ?').run(row.id);
+  broadcast('scheduling.updated', { projectId: row.project_id });
+  res.status(204).end();
+});
+
+app.post('/api/schedules/:id/run-now', (req, res) => {
+  const row = db.prepare('SELECT * FROM schedules WHERE id = ?').get(req.params.id) as any;
+  if (!row) throw new HttpError(404, '没有找到这项定时计划。');
+  const result = scheduler.runNow(row.id);
+  if (!result || !result.task) throw new HttpError(409, '这次定时计划没有创建任务；可能是指定的同事已经离开林地。');
+  res.status(201).json(result);
 });
 
 app.get('/api/projects/:id/workspaces', (req, res) => {
@@ -1058,7 +1182,9 @@ app.post('/api/tasks/:id/feedback', (req, res) => {
 app.post('/api/tasks/:id/approve', (req, res) => {
   requireTask(req.params.id);
   const body = parse(approveSchema, req.body ?? {});
-  res.json(manager.approveTask(req.params.id, { autoStartDependents: body.autoStartDependents }));
+  const result = manager.approveTask(req.params.id, { autoStartDependents: body.autoStartDependents });
+  scheduler.dispatchReadyTasks(result.task.projectId);
+  res.json(result);
 });
 
 app.post('/api/tasks/:id/archive', (req, res) => {
@@ -1398,6 +1524,7 @@ const server = app.listen(listenPort, '127.0.0.1', () => {
 });
 
 if (process.env.OAH_BACKUP_AUTO !== '0') startDailyBackupSchedule(db, dir);
+scheduler.start();
 
 server.on('error', (error: any) => {
   if (error?.code === 'EADDRINUSE') {
@@ -1412,6 +1539,7 @@ let closing = false;
 async function close(): Promise<void> {
   if (closing) return;
   closing = true;
+  scheduler.stop();
   await manager.shutdown();
   for (const res of clients) {
     try {

@@ -19,6 +19,66 @@ export interface Project {
   budgetCostUsd: number | null;
   testCommand: string;
   testInstall: TestInstallMode;
+  autoDispatchEnabled: boolean;
+  maxConcurrentRuns: number;
+  schedulerPaused: boolean;
+}
+
+export interface ScheduleCadence {
+  type: 'daily' | 'weekdays' | 'weekly' | 'interval';
+  time?: string;
+  weekday?: number;
+  intervalHours?: number;
+}
+
+export interface Schedule {
+  id: string;
+  projectId: string;
+  name: string;
+  title: string;
+  brief: string;
+  acceptance: string;
+  assigneeAgentId: string | null;
+  priority: Priority;
+  autoStart: boolean;
+  enabled: boolean;
+  cadence: ScheduleCadence;
+  timezone: string;
+  nextRunAt: string;
+  lastRunAt: string | null;
+  lastTaskId: string | null;
+  lastStatus: string | null;
+  lastError: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduleOccurrence {
+  id: string;
+  scheduleId: string;
+  scheduledFor: string;
+  status: string;
+  taskId: string | null;
+  error: string;
+  createdAt: string;
+}
+
+export interface SchedulingConfig {
+  autoDispatchEnabled: boolean;
+  maxConcurrentRuns: number;
+  schedulerPaused: boolean;
+}
+
+export interface SchedulingReport {
+  config: SchedulingConfig;
+  schedules: Schedule[];
+  recentOccurrences: ScheduleOccurrence[];
+  state: {
+    activeRuns: number;
+    readyCount: number;
+    budgetBlocked: boolean;
+    budgetMessage: string;
+  };
 }
 
 export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';
