@@ -81,6 +81,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
         OAH_DATA_DIR: path.join(tmp, 'data'),
         OAH_SEED_DEMO: '0',
         OAH_DEMO_DELAY_MS: '35',
+        OAH_BACKUP_AUTO: '0',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,

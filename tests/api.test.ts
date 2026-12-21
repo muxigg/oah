@@ -86,6 +86,7 @@ before(async () => {
       OAH_SEED_DEMO: '0',
       OAH_DEMO_DELAY_MS: '25',
       OAH_RUN_TIMEOUT_MS: '20000',
+      OAH_BACKUP_AUTO: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -693,4 +694,54 @@ test('扩展物种可以创建自定义岗位，但不会自动多出内置岗�
     runtime: 'demo',
   }, 201);
   assert.equal((await api('GET', `/api/agents/${agent.id}`)).role.species, 'fox');
+});
+
+test('备份可以创建、下载、恢复，恢复前会自动留一份快照', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const reportBefore = await api('GET', '/api/backups');
+  assert.equal(reportBefore.autoEnabled, false);
+  assert.equal(reportBefore.backups.length, 0);
+
+  const manual = await api('POST', '/api/backups', {}, 201);
+  assert.equal(manual.kind, 'manual');
+  assert.equal(manual.valid, true);
+  assert.ok(manual.counts.tasks > 0);
+  assert.ok(manual.sizeBytes > 0);
+  const listed = await api('GET', '/api/backups');
+  assert.ok(listed.backups.some((item: any) => item.name === manual.name && item.kind === 'manual'));
+
+  const download = await fetch(`${base}/api/backups/${encodeURIComponent(manual.name)}/download`);
+  assert.equal(download.status, 200);
+  const bytes = Buffer.from(await download.arrayBuffer());
+  assert.equal(bytes.subarray(0, 16).toString('utf8'), 'SQLite format 3\u0000');
+  assert.equal(bytes.length, manual.sizeBytes);
+
+  const markerRole = await api('POST', '/api/roles', {
+    species: 'fox',
+    title: '备份之后才出现的岗位',
+    tagline: '这份记录应该被恢复操作撤销。',
+    mission: '作为恢复测试的标记。',
+    deliverables: '一条标记记录',
+    boundaries: '不修改真实代码',
+    prompt: '只用于备份恢复测试。',
+  }, 201);
+  assert.ok((await api('GET', '/api/bootstrap')).roles.some((role: any) => role.id === markerRole.id));
+
+  const restored = await api('POST', `/api/backups/${encodeURIComponent(manual.name)}/restore`, {});
+  assert.equal(restored.restored.name, manual.name);
+  assert.equal(restored.safetyBackup.kind, 'pre-restore');
+  assert.equal(restored.safetyBackup.counts.roles, manual.counts.roles + 1);
+  const afterRestore = await api('GET', '/api/bootstrap');
+  assert.equal(afterRestore.roles.some((role: any) => role.id === markerRole.id), false);
+  assert.equal(afterRestore.projects[0].id, boot.projects[0].id);
+  const reportAfter = await api('GET', '/api/backups');
+  assert.ok(reportAfter.backups.some((item: any) => item.name === restored.safetyBackup.name));
+  await api('POST', `/api/backups/${encodeURIComponent(manual.name)}/restore`, {}, 200);
+  const afterSecond = await api('GET', '/api/backups');
+  assert.equal(afterSecond.backups.filter((item: any) => item.kind === 'pre-restore').length, 2);
+
+  const badDownload = await fetch(`${base}/api/backups/not-a-backup/download`);
+  assert.equal(badDownload.status, 400);
+  await api('DELETE', `/api/backups/${encodeURIComponent(restored.safetyBackup.name)}`);
+  assert.equal((await api('GET', '/api/backups')).backups.some((item: any) => item.name === restored.safetyBackup.name), false);
 });

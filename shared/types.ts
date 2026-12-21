@@ -141,6 +141,34 @@ export interface RuntimeInfo {
   permissionNote?: string;
 }
 
+export type BackupKind = 'manual' | 'auto' | 'pre-restore';
+
+export interface BackupCounts {
+  projects: number;
+  roles: number;
+  agents: number;
+  tasks: number;
+  runs: number;
+  events: number;
+  activity: number;
+}
+
+export interface BackupInfo {
+  name: string;
+  kind: BackupKind;
+  createdAt: string;
+  sizeBytes: number;
+  valid: boolean;
+  counts: BackupCounts;
+}
+
+export interface BackupsReport {
+  backups: BackupInfo[];
+  autoEnabled: boolean;
+  autoRetention: number;
+  preRestoreRetention: number;
+}
+
 export interface TaskSummary extends Task {
   latestRun: Run | null;
   runCount: number;

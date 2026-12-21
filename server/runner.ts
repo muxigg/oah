@@ -77,7 +77,7 @@ export class RunManager {
     this.recoverInterrupted();
   }
 
-  private recoverInterrupted(): void {
+  recoverInterrupted(): void {
     const stale = this.db
       .prepare("SELECT r.id, r.task_id, r.agent_id, t.project_id, t.title FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.status IN ('queued', 'running')")
       .all() as any[];
@@ -100,6 +100,10 @@ export class RunManager {
     let n = 0;
     for (const active of this.active.values()) if (active.agentId === agentId) n++;
     return n;
+  }
+
+  activeRunCount(): number {
+    return this.active.size;
   }
 
   isRunning(runId: string): boolean {

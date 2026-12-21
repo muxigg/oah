@@ -32,6 +32,16 @@ import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
 import { ensureDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
+import {
+  backupFilePath,
+  backupsReport,
+  createBackup,
+  deleteBackup,
+  isBackupName,
+  pruneBackups,
+  restoreBackup,
+  startDailyBackupSchedule,
+} from './backups';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
@@ -691,6 +701,64 @@ app.post('/api/agents/:id/reinstate', (req, res) => {
   res.json(getAgent(db, agent.id));
 });
 
+/* ---------------------------------- backups --------------------------------- */
+
+function requireBackupName(raw: string): string {
+  if (!isBackupName(raw)) throw new HttpError(400, '备份文件名不符合林地格式。');
+  return raw;
+}
+
+app.get('/api/backups', (_req, res) => {
+  res.json(backupsReport(dir));
+});
+
+app.post('/api/backups', (_req, res) => {
+  let info;
+  try {
+    info = createBackup(db, dir, 'manual');
+    pruneBackups(dir);
+  } catch (error) {
+    throw new HttpError(500, `没能创建备份：${error instanceof Error ? error.message : String(error)}`);
+  }
+  broadcast('backup.created', { name: info.name });
+  res.status(201).json(info);
+});
+
+app.get('/api/backups/:name/download', (req, res) => {
+  const name = requireBackupName(req.params.name);
+  const file = backupFilePath(dir, name);
+  if (!fs.existsSync(file)) throw new HttpError(404, '找不到这份备份。');
+  res.download(file, name);
+});
+
+app.post('/api/backups/:name/restore', (req, res) => {
+  const name = requireBackupName(req.params.name);
+  if (manager.activeRunCount() > 0 || db.prepare("SELECT id FROM runs WHERE status IN ('queued','running') LIMIT 1").get()) {
+    throw new HttpError(409, '还有同事正在工作，等这一轮结束或叫停后再恢复备份。');
+  }
+  let result;
+  try {
+    result = restoreBackup(db, dir, name);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, error instanceof Error ? error.message : String(error));
+  }
+  manager.recoverInterrupted();
+  broadcast('backup.restored', { name });
+  res.json(result);
+});
+
+app.delete('/api/backups/:name', (req, res) => {
+  const name = requireBackupName(req.params.name);
+  try {
+    deleteBackup(dir, name);
+  } catch (error) {
+    throw new HttpError(404, error instanceof Error ? error.message : '找不到这份备份。');
+  }
+  broadcast('backup.deleted', { name });
+  res.json({ ok: true });
+});
+
 /* ---------------------------------- tasks ---------------------------------- */
 
 const priorityEnum = z.enum(['low', 'normal', 'high']);
@@ -1177,6 +1245,8 @@ const server = app.listen(listenPort, '127.0.0.1', () => {
   console.log(`[woodland] 林地已醒来 → http://127.0.0.1:${listenPort}`);
   console.log(`[woodland] 数据目录：${dir}`);
 });
+
+if (process.env.OAH_BACKUP_AUTO !== '0') startDailyBackupSchedule(db, dir);
 
 server.on('error', (error: any) => {
   if (error?.code === 'EADDRINUSE') {

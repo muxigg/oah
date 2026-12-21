@@ -15,6 +15,7 @@ import AgentProfile from './pages/AgentProfile';
 import ArchivePage from './pages/Archive';
 import UsagePage from './pages/Usage';
 import RuntimesPage from './pages/Runtimes';
+import BackupsPage from './pages/Backups';
 
 const STORAGE_KEY = 'woodland:project';
 const LEGACY_STORAGE_KEY = 'woodland-crew:project';
@@ -180,6 +181,7 @@ export default function App() {
             <Route path="/archive" element={<ArchivePage />} />
             <Route path="/usage" element={<UsagePage />} />
             <Route path="/runtimes" element={<RuntimesPage />} />
+            <Route path="/backups" element={<BackupsPage />} />
             <Route path="/roles" element={<RoleGuide />} />
             <Route path="/colleagues/:agentId" element={<AgentProfile />} />
             <Route path="*" element={<Navigate to="/" replace />} />

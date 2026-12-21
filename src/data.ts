@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { api } from './api';
 import type {
   AgentDetail,
+  BackupsReport,
   Bootstrap,
   ProjectBundle,
   RuntimeInfo,
@@ -51,6 +52,14 @@ export function useUsageReport(projectId: string | null, range?: { from?: string
     queryKey: ['usage', projectId, range?.from ?? '', range?.to ?? ''],
     queryFn: () => api<UsageReport>('GET', `/api/projects/${projectId}/usage${query ? `?${query}` : ''}`),
     enabled: Boolean(projectId),
+  });
+}
+
+export function useBackups() {
+  return useQuery({
+    queryKey: ['backups'],
+    queryFn: () => api<BackupsReport>('GET', '/api/backups'),
+    staleTime: 5_000,
   });
 }
 

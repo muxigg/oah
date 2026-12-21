@@ -7793,3 +7793,267 @@ svg {
 .agent-action-error {
   margin-top: 14px;
 }
+
+/* -------------------------------- backups ---------------------------------- */
+
+.backups-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.backups-create {
+  flex: none;
+  padding: 10px 15px;
+  font-size: 12px;
+}
+
+.backups-error {
+  margin-top: 14px;
+}
+
+.backup-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.backup-facts > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid rgba(73, 87, 74, 0.15);
+  border-radius: 14px;
+  background: rgba(250, 245, 232, 0.64);
+}
+
+.backup-fact-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--moss);
+  border-radius: 10px;
+  background: rgba(219, 232, 207, 0.62);
+}
+
+.backup-facts small {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.backup-facts strong {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-scope-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 14px 0 18px;
+  padding: 12px 15px;
+  color: #6e552f;
+  border: 1px solid rgba(180, 125, 49, 0.22);
+  border-radius: 12px;
+  background: rgba(247, 236, 211, 0.5);
+  font-size: 11px;
+  line-height: 1.75;
+}
+
+.backup-scope-note > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.backup-scope-note p {
+  margin: 0;
+}
+
+.backups-list-panel {
+  padding: 24px 26px;
+}
+
+.backups-list-panel .panel-heading {
+  margin-bottom: 6px;
+}
+
+.backup-refresh {
+  padding: 6px 10px;
+  font-size: 10.5px;
+}
+
+.backup-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 15px 0;
+  border-top: 1px solid rgba(73, 87, 74, 0.12);
+}
+
+.backup-kind {
+  flex: none;
+  min-width: 76px;
+  padding: 5px 8px;
+  text-align: center;
+  border: 1px solid rgba(70, 103, 78, 0.22);
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.backup-kind.is-manual {
+  color: var(--moss);
+  background: rgba(219, 232, 207, 0.6);
+}
+
+.backup-kind.is-auto {
+  color: #7c5b2b;
+  border-color: rgba(180, 125, 49, 0.24);
+  background: rgba(247, 236, 211, 0.7);
+}
+
+.backup-kind.is-pre-restore {
+  color: #5f5875;
+  border-color: rgba(101, 82, 122, 0.22);
+  background: rgba(232, 225, 239, 0.68);
+}
+
+.backup-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.backup-time {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.backup-info p {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.backup-info small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.backup-action {
+  padding: 6px 9px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.backup-delete {
+  color: #8a3b2b;
+  border-color: rgba(180, 83, 61, 0.18);
+  background: transparent;
+}
+
+.backup-delete:hover:not(:disabled) {
+  border-color: rgba(180, 83, 61, 0.34);
+  background: rgba(248, 224, 212, 0.42);
+}
+
+.backup-row.is-invalid {
+  opacity: 0.78;
+}
+
+.backup-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 16px 0 30px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.backup-footnote > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.backups-query-error {
+  gap: 8px;
+}
+
+@media (max-width: 1100px) {
+  .backup-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .backups-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .backup-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .backup-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .backup-info {
+    flex-basis: calc(100% - 95px);
+  }
+
+  .backup-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .backups-list-panel {
+    padding: 18px 15px;
+  }
+}
