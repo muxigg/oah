@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, ChevronRight, Clock3, Pencil, Plus, ShieldCheck, Sprout } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, ArrowLeft, CalendarDays, ChevronRight, Clock3, Pencil, Plus, ShieldCheck, Sprout, Undo2, UserMinus } from 'lucide-react';
+import { api, errorMessage } from '../api';
 import { useAgentDetail, useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
 import { agentNow, speciesMeta } from '../lib/agents';
@@ -12,7 +15,10 @@ export default function AgentProfile() {
   const { agentId } = useParams();
   const detailQuery = useAgentDetail(agentId);
   const bootstrap = useBootstrap();
-  const { openDialog } = useUi();
+  const queryClient = useQueryClient();
+  const { openDialog, toast } = useUi();
+  const [actionPending, setActionPending] = useState(false);
+  const [actionError, setActionError] = useState('');
   useDocumentTitle(detailQuery.data ? `${detailQuery.data.agent.name} · ${detailQuery.data.role.title}` : '同事档案');
 
   if (detailQuery.isLoading) {
@@ -40,6 +46,43 @@ export default function AgentProfile() {
   const boundaries = splitLines(role.boundaries);
   const runtime = bootstrap.data?.runtimes.find((r) => r.id === agent.runtime);
   const modelLabel = runtimeModelLabel(runtime, agent.model);
+  const retired = Boolean(agent.retiredAt);
+
+  async function retireAgent() {
+    const confirmed = window.confirm(
+      `让 ${agent.name} 离开林地？\n\n档案、历史交付和用量会保留，可以随时重新邀请；未完成的在职任务需要先改派或完成。`,
+    );
+    if (!confirmed) return;
+    setActionPending(true);
+    setActionError('');
+    try {
+      await api('POST', `/api/agents/${agent.id}/retire`, {});
+      await queryClient.invalidateQueries();
+      toast(`${agent.name} 已离职，历史任务与用量仍然保留。`);
+    } catch (error) {
+      const message = errorMessage(error);
+      setActionError(message);
+      toast(message, 'error');
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  async function reinstateAgent() {
+    setActionPending(true);
+    setActionError('');
+    try {
+      await api('POST', `/api/agents/${agent.id}/reinstate`, {});
+      await queryClient.invalidateQueries();
+      toast(`${agent.name} 已经回到林地。`);
+    } catch (error) {
+      const message = errorMessage(error);
+      setActionError(message);
+      toast(message, 'error');
+    } finally {
+      setActionPending(false);
+    }
+  }
 
   return (
     <div
@@ -66,22 +109,33 @@ export default function AgentProfile() {
           <h1 className="agent-hero-name">{agent.name}</h1>
           <p className="agent-hero-tagline">“{role.tagline}”</p>
           <p className="agent-hero-meta">
-            <span className={`agent-now tone-${now.tone}`}><span className="agent-now-dot" />{now.label}</span>
+            <span className={`agent-now tone-${retired ? 'quiet' : now.tone}`}><span className="agent-now-dot" />{retired ? '已离职' : now.label}</span>
             <span className="runtime-chip">{runtimeShort(agent.runtime)}</span>
             {modelLabel ? <span className="model-chip" title={agent.model || runtime?.defaultModel || undefined}>{modelLabel}</span> : null}
             <span className="joined-chip"><CalendarDays size={13} /> {timeAgo(agent.createdAt)}加入</span>
           </p>
           <div className="button-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => openDialog({ type: 'new-task', assigneeId: agent.id })}
-            >
-              <Plus size={17} /> 给 {agent.name} 安排新任务
-            </button>
-            <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'edit-agent', agentId: agent.id })}>
-              <Pencil size={15} /> 调整工牌
-            </button>
+            {retired ? (
+              <button type="button" className="btn btn-primary" disabled={actionPending} onClick={() => void reinstateAgent()}>
+                <Undo2 size={16} /> {actionPending ? '正在邀请…' : '重新邀请回林地'}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => openDialog({ type: 'new-task', assigneeId: agent.id })}
+                >
+                  <Plus size={17} /> 给 {agent.name} 安排新任务
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'edit-agent', agentId: agent.id })}>
+                  <Pencil size={15} /> 调整工牌
+                </button>
+                <button type="button" className="btn btn-quiet agent-retire-button" disabled={actionPending} onClick={() => void retireAgent()}>
+                  <UserMinus size={15} /> {actionPending ? '正在办理…' : '让同事离职'}
+                </button>
+              </>
+            )}
           </div>
         </div>
         <div className="agent-hero-stats">
@@ -100,6 +154,26 @@ export default function AgentProfile() {
         </div>
       </header>
 
+      {retired ? (
+        <div className="agent-retired-banner" role="status">
+          <UserMinus size={19} />
+          <div>
+            <strong>{agent.name} 已经离开林地</strong>
+            <p>档案、历史任务、交付与用量都还在。想继续一起做事，可以随时重新邀请。</p>
+          </div>
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <div className="task-action-error agent-action-error" role="alert">
+          <AlertCircle size={17} />
+          <div>
+            <strong>这件事没有办成</strong>
+            <p>{actionError}</p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="agent-grid">
         <div className="agent-main">
           <section className="paper-sheet agent-tasks-panel">
@@ -113,10 +187,12 @@ export default function AgentProfile() {
             {tasks.length === 0 ? (
               <div className="quiet-empty">
                 <Sprout size={23} strokeWidth={1.4} />
-                <p>{agent.name} 还没有接到任务。把一件合适的事交给它吧。</p>
-                <button type="button" className="text-button" onClick={() => openDialog({ type: 'new-task', assigneeId: agent.id })}>
-                  安排第一项任务
-                </button>
+                <p>{retired ? '这位同事没有留下任务记录。' : `${agent.name} 还没有接到任务。把一件合适的事交给它吧。`}</p>
+                {!retired ? (
+                  <button type="button" className="text-button" onClick={() => openDialog({ type: 'new-task', assigneeId: agent.id })}>
+                    安排第一项任务
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className="task-rows">
@@ -161,6 +237,7 @@ export default function AgentProfile() {
             <h2>它的工作方式</h2>
             <p>{runtime?.description || '在本机通过独立工作区执行任务。'}</p>
             <dl className="fact-list">
+              <div><dt>任职</dt><dd>{retired ? '已离职' : '在岗'}</dd></div>
               <div><dt>运行器</dt><dd>{runtime?.label || runtimeShort(agent.runtime)}</dd></div>
               <div><dt>模型</dt><dd title={agent.model || runtime?.defaultModel || undefined}>{modelLabel || '使用默认模型'}</dd></div>
               <div><dt>状态</dt><dd>{runtime?.statusLabel || '本地运行'}</dd></div>

@@ -7732,3 +7732,52 @@ svg {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------ colleague leave ----------------------------- */
+
+.agent-retire-button {
+  color: #8a3b2b;
+  border-color: rgba(180, 83, 61, 0.24);
+  background: rgba(248, 224, 212, 0.34);
+}
+
+.agent-retire-button:hover:not(:disabled) {
+  border-color: rgba(180, 83, 61, 0.42);
+  background: rgba(248, 224, 212, 0.68);
+}
+
+.agent-retired-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 15px;
+  padding: 14px 17px;
+  color: #6f5229;
+  border: 1px solid rgba(180, 125, 49, 0.28);
+  border-radius: 14px;
+  background: rgba(247, 236, 211, 0.56);
+}
+
+.agent-retired-banner > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.agent-retired-banner strong {
+  display: block;
+  color: #533b1d;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.agent-retired-banner p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.agent-action-error {
+  margin-top: 14px;
+}

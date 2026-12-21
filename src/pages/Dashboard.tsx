@@ -72,6 +72,7 @@ const ACTIVITY_ICONS: Record<string, typeof Leaf> = {
   approve: BadgeCheck,
   feedback: MessageSquareText,
   stop: CircleSlash2,
+  leave: CircleSlash2,
   note: Leaf,
 };
 
@@ -134,6 +135,8 @@ export default function Dashboard() {
   }
 
   const { project, agents, tasks, activity } = bundle.data;
+  const activeAgents = agents.filter((agent) => !agent.retiredAt);
+  const retiredCount = agents.length - activeAgents.length;
   const roles = bootstrap.data.roles;
   const today = new Date();
   const inProgress = tasks.filter((t) => t.status === 'in_progress');
@@ -151,9 +154,9 @@ export default function Dashboard() {
     doingParts.push(openTasks.length ? `${openTasks.length} 件事等着开工` : '任务板上还空着');
   }
   const subtitle =
-    agents.length === 0
+    activeAgents.length === 0
       ? '这片林地刚刚醒来。去图鉴里迎接第一位同事，再把第一项任务挂上任务板。'
-      : `${agents.length} 位同事在林地，${doingParts.join('，')}。`;
+      : `${activeAgents.length} 位同事在林地，${doingParts.join('，')}。`;
 
   return (
     <div className="page dashboard-page">
@@ -199,7 +202,7 @@ export default function Dashboard() {
       <section className="stats-ribbon reveal reveal-delay-1" aria-label="林地概况">
         <div className="stat-cell">
           <span className="stat-label"><SproutMark size={16} /> 在岗同事</span>
-          <span className="stat-value">{String(agents.length).padStart(2, '0')}</span>
+          <span className="stat-value">{String(activeAgents.length).padStart(2, '0')}</span>
           <span className="stat-note">各有各的天性</span>
         </div>
         <div className="stat-cell stat-moss">
@@ -224,13 +227,13 @@ export default function Dashboard() {
           <div>
             <div className="eyebrow">THE WOODLAND</div>
             <h2 className="section-title">林地里的同事</h2>
-            <p className="section-sub">每位同事都有自己的天性、岗位和正在忙的事。</p>
+            <p className="section-sub">每位同事都有自己的天性、岗位和正在忙的事。{retiredCount > 0 ? `另有 ${retiredCount} 位已离职同事，档案与历史仍保留。` : ''}</p>
           </div>
           <Link to="/roles" className="text-link">
             去岗位图鉴看看 <ArrowRight size={16} />
           </Link>
         </div>
-        {agents.length === 0 ? (
+        {activeAgents.length === 0 ? (
           <div className="roster-empty">
             <RecruitCard onClick={() => openDialog({ type: 'hire' })} />
             <div className="roster-empty-note">
@@ -240,7 +243,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="roster-grid">
-            {agents.map((agent) => {
+            {activeAgents.map((agent) => {
               const role = roleForAgent(agent, roles);
               if (!role) return null;
               return <AgentCard key={agent.id} agent={agent} role={role} tasks={tasks} />;

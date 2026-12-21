@@ -65,7 +65,8 @@ export function openDatabase(dir: string): DB {
       name TEXT NOT NULL,
       runtime TEXT NOT NULL,
       model TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      retired_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -171,6 +172,10 @@ export function openDatabase(dir: string): DB {
   if (!taskColumns.some((column) => column.name === 'archived_at')) {
     db.exec('ALTER TABLE tasks ADD COLUMN archived_at TEXT');
   }
+  const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];
+  if (!agentColumns.some((column) => column.name === 'retired_at')) {
+    db.exec('ALTER TABLE agents ADD COLUMN retired_at TEXT');
+  }
   const roleColumns = db.prepare('PRAGMA table_info(roles)').all() as any[];
   const needsRolePolicy = !roleColumns.some((column) => column.name === 'allowed_tools');
   if (needsRolePolicy) {
@@ -252,6 +257,7 @@ export function mapAgent(r: any): Agent {
     runtime: r.runtime as RuntimeId,
     model: r.model ?? null,
     createdAt: r.created_at,
+    retiredAt: r.retired_at ?? null,
   };
 }
 
@@ -383,6 +389,10 @@ export function getAgent(db: DB, id: string): Agent | null {
 
 export function listAgents(db: DB, projectId: string): Agent[] {
   return (db.prepare('SELECT * FROM agents WHERE project_id = ? ORDER BY created_at ASC').all(projectId) as any[]).map(mapAgent);
+}
+
+export function listActiveAgents(db: DB, projectId: string): Agent[] {
+  return listAgents(db, projectId).filter((agent) => !agent.retiredAt);
 }
 
 export function getTask(db: DB, id: string): Task | null {

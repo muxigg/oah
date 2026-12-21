@@ -460,7 +460,7 @@ function TaskDialog({ initialAssigneeId }: { initialAssigneeId?: string }) {
   const [priority, setPriority] = useState<'low' | 'normal' | 'high'>('normal');
   const [dependsOn, setDependsOn] = useState<string[]>([]);
   const { pending, error, run } = useSubmit();
-  const agents = bundle.data?.agents ?? [];
+  const agents = (bundle.data?.agents ?? []).filter((agent) => !agent.retiredAt);
   const roles = bootstrap.data?.roles ?? [];
   const project = bootstrap.data?.projects.find((p) => p.id === currentProjectId);
   const dependencyOptions = (bundle.data?.tasks ?? []).filter((candidate) => candidate.status !== 'done');
@@ -647,7 +647,7 @@ function EditTaskDialog({ taskId }: { taskId: string }) {
   const queryClient = useQueryClient();
   const { pending, error, run } = useSubmit();
   const task = detailQuery.data?.task;
-  const agents = bundle.data?.agents ?? [];
+  const agents = (bundle.data?.agents ?? []).filter((agent) => !agent.retiredAt);
   const roles = bootstrap.data?.roles ?? [];
   const [initialized, setInitialized] = useState(Boolean(task));
   const [title, setTitle] = useState(task?.title ?? '');

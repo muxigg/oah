@@ -13,6 +13,7 @@ import {
   getTask,
   listActivity,
   listAgents,
+  listActiveAgents,
   listProjects,
   listRoles,
   listRunEvents,
@@ -651,6 +652,45 @@ app.patch('/api/agents/:id', (req, res) => {
   res.json(getAgent(db, agent.id));
 });
 
+app.post('/api/agents/:id/retire', (req, res) => {
+  const agent = requireAgent(req.params.id);
+  if (agent.retiredAt) throw new HttpError(409, '这位同事已经离职了。');
+  const pendingRun = db
+    .prepare("SELECT id FROM runs WHERE agent_id = ? AND status IN ('queued','running') LIMIT 1")
+    .get(agent.id);
+  if (pendingRun) throw new HttpError(409, '这位同事还有一轮工作没有结束，先等一等或叫停。');
+  const activeTasks = listTaskSummaries(db, agent.projectId).filter(
+    (task) => !task.archivedAt && task.assigneeAgentId === agent.id && task.status !== 'done',
+  );
+  if (activeTasks.length > 0) {
+    throw new HttpError(
+      409,
+      `还有未完成的任务挂在 ${agent.name} 名下：${activeTasks.map((task) => `${task.code}「${task.title}」`).join('、')}。先在任务里改派，或等它们完成并验收后再办理离职。`,
+    );
+  }
+  const stamp = nowIso();
+  db.prepare('UPDATE agents SET retired_at = ? WHERE id = ?').run(stamp, agent.id);
+  addActivity(db, agent.projectId, 'leave', `护林人让 ${agent.name} 离开了林地，历史交付与用量仍然保留。`, {
+    agentId: agent.id,
+    at: stamp,
+  });
+  broadcast('agent.updated', { projectId: agent.projectId, agentId: agent.id });
+  res.json(getAgent(db, agent.id));
+});
+
+app.post('/api/agents/:id/reinstate', (req, res) => {
+  const agent = requireAgent(req.params.id);
+  if (!agent.retiredAt) throw new HttpError(409, '这位同事仍在岗，不需要重新邀请。');
+  const stamp = nowIso();
+  db.prepare('UPDATE agents SET retired_at = NULL WHERE id = ?').run(agent.id);
+  addActivity(db, agent.projectId, 'join', `护林人重新邀请了 ${agent.name} 回到林地。`, {
+    agentId: agent.id,
+    at: stamp,
+  });
+  broadcast('agent.updated', { projectId: agent.projectId, agentId: agent.id });
+  res.json(getAgent(db, agent.id));
+});
+
 /* ---------------------------------- tasks ---------------------------------- */
 
 const priorityEnum = z.enum(['low', 'normal', 'high']);
@@ -706,6 +746,7 @@ app.post('/api/projects/:id/tasks', (req, res) => {
   if (body.assigneeAgentId) {
     assignee = getAgent(db, body.assigneeAgentId);
     if (!assignee || assignee.projectId !== project.id) throw new HttpError(400, '指定的同事不属于这个栖息地。');
+    if (assignee.retiredAt) throw new HttpError(400, `同事「${assignee.name}」已经离开林地，不能再接受新任务。`);
   }
   const dependsOn = validateDependencies(project.id, body.dependsOn);
   const id = randomUUID();
@@ -759,6 +800,7 @@ app.patch('/api/tasks/:id', (req, res) => {
     if (body.assigneeAgentId) {
       const agent = getAgent(db, body.assigneeAgentId);
       if (!agent || agent.projectId !== task.projectId) throw new HttpError(400, '指定的同事不属于这个栖息地。');
+      if (agent.retiredAt) throw new HttpError(400, `同事「${agent.name}」已经离开林地，不能再接受新任务。`);
       if (task.status !== 'todo' && task.status !== 'blocked') {
         throw new HttpError(409, '任务已经有过交付，就不能再换负责人了。');
       }
@@ -888,7 +930,7 @@ app.get('/api/agent-tools/context', (req, res) => {
   const project = requireProject(session.projectId);
   const allTasks = listTaskSummaries(db, project.id).filter((task) => !task.archivedAt);
   const idToCode = new Map(allTasks.map((task) => [task.id, task.code]));
-  const agents = listAgents(db, project.id);
+  const agents = listActiveAgents(db, project.id);
   const roleById = new Map(listRoles(db).map((item) => [item.id, item]));
   const team = agents.map((member) => {
     const memberRole = roleById.get(member.roleId);
@@ -939,7 +981,7 @@ app.post('/api/agent-tools/tasks', (req, res) => {
   const { session, agent } = requireCoordinatorTool(req);
   const project = requireProject(session.projectId);
   const body = parse(coordinatorBatchSchema, req.body);
-  const agents = listAgents(db, project.id);
+  const agents = listActiveAgents(db, project.id);
   const existing = listTaskSummaries(db, project.id).filter((task) => !task.archivedAt);
   const existingByCode = new Map(existing.map((task) => [task.code.toUpperCase(), task]));
   const idToCode = new Map(existing.map((task) => [task.id, task.code]));

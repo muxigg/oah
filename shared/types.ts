@@ -49,6 +49,7 @@ export interface Agent {
   runtime: RuntimeId;
   model: string | null;
   createdAt: string;
+  retiredAt: string | null;
 }
 
 export interface Task {

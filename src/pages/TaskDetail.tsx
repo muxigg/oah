@@ -402,7 +402,7 @@ function Assigner({
         <p>选一位合适的同事，它会带着自己的天性、岗位说明和一间独立工作区开始工作。</p>
       {agents.length === 0 ? (
         <div className="assigner-empty">
-          <p>林地里还没有同事。</p>
+          <p>林地里还没有在岗的同事。</p>
           <button type="button" className="btn btn-primary btn-inline" onClick={onHire}>去岗位图鉴招募</button>
         </div>
       ) : (
@@ -515,6 +515,7 @@ export default function TaskDetailPage() {
   const archivedTasks: TaskSummary[] = bundleQuery.data?.archivedTasks ?? [];
   const allTasks: TaskSummary[] = [...activeTasks, ...archivedTasks];
   const agents = bundleQuery.data?.agents ?? [];
+  const assignableAgents = agents.filter((candidate) => !candidate.retiredAt);
   const roles = bootstrap.data?.roles ?? [];
   const species = role ? SPECIES[role.species] : null;
   const priority = PRIORITY[task.priority] || PRIORITY.normal;
@@ -842,7 +843,7 @@ export default function TaskDetailPage() {
 
           {!isArchived && task.status === 'todo' && !agent ? (
             <Assigner
-              agents={agents}
+              agents={assignableAgents}
               roles={roles}
               busy={busy}
               onPick={handlePickAgent}

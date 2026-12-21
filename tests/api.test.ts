@@ -599,3 +599,65 @@ test('用量可以按时间范围筛选，月度预算能保存并触发告警',
   const afterClear = await api('GET', base);
   assert.deepEqual(afterClear.budget.alerts, []);
 });
+
+test('同事可以离职并重新邀请，未完成任务会拦住离职', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaverRole = boot.roles.find((role: any) => role.species === 'beaver');
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaverRole.id,
+    name: '离职测试员',
+    runtime: 'demo',
+  }, 201);
+  assert.equal(agent.retiredAt, null);
+
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '离职前要处理的待办',
+    assigneeAgentId: agent.id,
+  }, 201);
+  const blocked = await api('POST', `/api/agents/${agent.id}/retire`, {}, 409);
+  assert.ok(blocked.error.includes(task.code));
+
+  const bundle = await api('GET', `/api/projects/${project.id}`);
+  const other = bundle.agents.find((candidate: any) => candidate.name === '阿堤' && !candidate.retiredAt);
+  await api('PATCH', `/api/tasks/${task.id}`, { assigneeAgentId: other.id });
+
+  const archivedTask = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '归档里的未完成待办',
+    assigneeAgentId: agent.id,
+  }, 201);
+  await api('POST', `/api/tasks/${archivedTask.id}/archive`, {});
+
+  const retired = await api('POST', `/api/agents/${agent.id}/retire`, {});
+  assert.ok(retired.retiredAt);
+  const afterBundle = await api('GET', `/api/projects/${project.id}`);
+  assert.ok(afterBundle.agents.find((candidate: any) => candidate.id === agent.id).retiredAt);
+  assert.equal((await api('GET', `/api/agents/${agent.id}`)).agent.retiredAt, retired.retiredAt);
+
+  const blockedAssign = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '不能交给已离职同事',
+    assigneeAgentId: agent.id,
+  }, 400);
+  assert.match(blockedAssign.error, /已经离开林地/);
+  const unassigned = await api('POST', `/api/projects/${project.id}/tasks`, { title: '也不应能改派给已离职同事' }, 201);
+  const blockedReassign = await api('PATCH', `/api/tasks/${unassigned.id}`, { assigneeAgentId: agent.id }, 400);
+  assert.match(blockedReassign.error, /已经离开林地/);
+
+  await api('POST', `/api/tasks/${archivedTask.id}/unarchive`, {});
+  const blockedStart = await api('POST', `/api/tasks/${archivedTask.id}/start`, {}, 409);
+  assert.match(blockedStart.error, /离开林地/);
+  await api('POST', `/api/agents/${agent.id}/retire`, {}, 409);
+
+  const restored = await api('POST', `/api/agents/${agent.id}/reinstate`, {});
+  assert.equal(restored.retiredAt, null);
+  await api('POST', `/api/agents/${agent.id}/reinstate`, {}, 409);
+  await api('GET', `/api/agents/${agent.id}`, undefined).then((detail: any) => assert.equal(detail.agent.retiredAt, null));
+  await api('POST', `/api/tasks/${archivedTask.id}/start`, {}, 202);
+  await waitFor('重新邀请后的离职测试任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${archivedTask.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('POST', `/api/tasks/${archivedTask.id}/approve`, {});
+  const reassigned = await api('PATCH', `/api/tasks/${unassigned.id}`, { assigneeAgentId: agent.id });
+  assert.equal(reassigned.assigneeAgentId, agent.id);
+});
