@@ -136,6 +136,8 @@ export interface RuntimeInfo {
   supportsResume: boolean;
   defaultModel?: string | null;
   modelOptions?: Array<{ id: string; label: string }>;
+  capabilities?: string[];
+  permissionNote?: string;
 }
 
 export interface TaskSummary extends Task {

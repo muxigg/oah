@@ -32,6 +32,8 @@ interface RuntimeDescriptor {
   experimental?: boolean;
   defaultModel?: string | null;
   modelOptions?: Array<{ id: string; label: string }>;
+  capabilities?: string[];
+  permissionNote?: string;
 }
 
 export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
@@ -46,13 +48,17 @@ export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
       { id: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash' },
       { id: 'deepseek-v4-pro', label: 'DeepSeek-V4-Pro' },
     ],
+    capabilities: ['按岗位限制工具', 'DSH 文件沙箱', '会话续接', 'Token 用量'],
+    permissionNote: '按岗位白名单生成 DSH overlay，并按岗位设置只读、仅工作区或完全权限。',
   },
   {
     id: 'claude',
     label: 'Claude Code',
-    description: '备选运行方式。非交互模式在独立工作树中自动执行，支持会话续接；默认跳过命令确认以便运行测试，请只用于可信项目。',
+    description: '在本机 Claude Code 非交互模式中执行。支持实时事件流、会话续接、按岗位限制工具和 Token/费用统计；不提供 DSH 的文件沙箱，默认跳过命令确认以便运行测试，请只用于可信项目。',
     supportsModel: true,
     supportsResume: true,
+    capabilities: ['按岗位限制工具', '会话续接', 'Token 用量', '费用记录'],
+    permissionNote: '使用岗位工具白名单传 --tools，但命令权限仍是 bypassPermissions，没有 DSH 的文件沙箱。只读岗位若开了“运行命令”，仍可借 shell 写入工作树。',
   },
   {
     id: 'codex',
@@ -60,6 +66,7 @@ export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
     description: '在 workspace-write 沙箱中执行。需要先在本机完成 codex 登录。',
     supportsModel: true,
     supportsResume: true,
+    capabilities: ['会话续接', 'workspace-write 沙箱'],
   },
   {
     id: 'demo',
@@ -67,11 +74,16 @@ export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
     description: '不调用模型，用模拟步骤真实走通工作区、记录、差异与验收。用来试界面或做开发测试。',
     supportsModel: false,
     supportsResume: false,
+    capabilities: ['彩排流程', '不消耗模型额度'],
   },
 ];
 
 function dshCommand(): string {
   return process.env.OAH_DSH_COMMAND?.trim() || 'dsh';
+}
+
+function claudeCommand(): string {
+  return process.env.OAH_CLAUDE_COMMAND?.trim() || 'claude';
 }
 
 let probeCache: { at: number; value: RuntimeInfo[] } | null = null;
@@ -112,11 +124,11 @@ export async function probeRuntimes(force = false): Promise<RuntimeInfo[]> {
     }
 
     if (descriptor.id === 'claude') {
-      const version = probe('claude', ['--version']);
+      const version = probe(claudeCommand(), ['--version']);
       let loggedIn = false;
       let authText = '';
       if (version.ok) {
-        const auth = probe('claude', ['auth', 'status']);
+        const auth = probe(claudeCommand(), ['auth', 'status']);
         try {
           const parsed = JSON.parse(auth.stdout);
           loggedIn = Boolean(parsed.loggedIn);
@@ -415,11 +427,30 @@ function toolPresentation(name: string, input: any): { label: string; text: stri
   }
 }
 
+const CLAUDE_TOOL_GROUPS: Record<string, string[]> = {
+  read: ['Read', 'Glob', 'Grep'],
+  write: ['Edit', 'Write', 'NotebookEdit'],
+  shell: ['Bash'],
+  web: ['WebFetch', 'WebSearch'],
+  delegate: ['Task', 'Skill'],
+};
+
+export function claudeToolsForAllowedTools(allowedTools: string[]): string[] {
+  const tools: string[] = [];
+  for (const group of allowedTools) {
+    for (const tool of CLAUDE_TOOL_GROUPS[group] || []) {
+      if (!tools.includes(tool)) tools.push(tool);
+    }
+  }
+  return tools;
+}
+
 function startClaude(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
   // The worker runs unattended, so it must be able to run tests and build commands, not only edit files.
   // The task worktree is an isolation boundary for files and history, not an OS sandbox.
   const permissionMode = process.env.OAH_CLAUDE_PERMISSION_MODE || 'bypassPermissions';
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', permissionMode];
+  args.push('--tools', claudeToolsForAllowedTools(ctx.role.allowedTools).join(','));
   if (resume && ctx.resumeSessionId) args.push('--resume', ctx.resumeSessionId);
   if (ctx.agent.model) args.push('--model', ctx.agent.model);
 
@@ -429,7 +460,7 @@ function startClaude(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
   const seenToolIds = new Set<string>();
 
   const proc = new ManagedProcess(
-    'claude',
+    claudeCommand(),
     args,
     { cwd: ctx.cwd, env: { ...ctx.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } },
     (line) => {
@@ -479,11 +510,31 @@ function startClaude(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
       if (result.cancelled) return { status: 'cancelled', exitCode: result.exitCode, summary: lastText, error: '' };
       if (result.spawnError) return makeFailure(`无法启动 Claude Code：${result.spawnError.message}`);
       const payload = resultPayload;
+      const readUsage = (): Pick<
+        AgentRunOutcome,
+        'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'reasoningTokens' | 'totalTokens'
+      > => {
+        const usage = payload?.usage;
+        if (!usage || typeof usage !== 'object') return {};
+        const input = numeric(usage.input_tokens);
+        const output = numeric(usage.output_tokens);
+        const cacheRead = numeric(usage.cache_read_input_tokens);
+        const cacheWrite = numeric(usage.cache_creation_input_tokens);
+        if (input === null && output === null && cacheRead === null && cacheWrite === null) return {};
+        return {
+          inputTokens: input ?? 0,
+          outputTokens: output ?? 0,
+          cacheReadTokens: cacheRead ?? 0,
+          cacheWriteTokens: cacheWrite ?? 0,
+          reasoningTokens: 0,
+          totalTokens: (input ?? 0) + (output ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0),
+        };
+      };
       const isError = Boolean(payload && (payload.is_error === true || String(payload.subtype || '').startsWith('error')));
       if (isError || (result.exitCode !== 0 && !payload)) {
         const err = String(payload?.result || result.stderr || `Claude Code 退出码 ${result.exitCode}`).trim();
         ctx.onEvent('error', '工作没有完成', clip(err, 2200));
-        return makeFailure(err, result.exitCode);
+        return { ...makeFailure(err, result.exitCode), ...readUsage() };
       }
       const summary = String(payload?.result ?? lastText ?? '').trim();
       if (result.stderr && result.exitCode !== 0) {
@@ -497,6 +548,7 @@ function startClaude(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
         costUsd: numeric(payload?.total_cost_usd),
         durationMs: numeric(payload?.duration_ms),
         numTurns: numeric(payload?.num_turns),
+        ...readUsage(),
       };
     })(),
   };

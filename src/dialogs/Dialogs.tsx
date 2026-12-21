@@ -261,7 +261,7 @@ function ModelField({
 
 /* ---------------------------------- hire ----------------------------------- */
 
-function HireDialog({ initialRoleId }: { initialRoleId?: string }) {
+function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: string; initialRuntimeId?: RuntimeId }) {
   const bootstrap = useBootstrap();
   const { currentProjectId, closeDialog, toast } = useUi();
   const queryClient = useQueryClient();
@@ -278,7 +278,7 @@ function HireDialog({ initialRoleId }: { initialRoleId?: string }) {
     () => initialRoleId || roles.find((r) => r.id === 'beaver')?.id || roles[0]?.id || '',
   );
   const [name, setName] = useState('');
-  const [runtime, setRuntime] = useState<RuntimeId>('dsh');
+  const [runtime, setRuntime] = useState<RuntimeId>(initialRuntimeId || 'dsh');
   const [model, setModel] = useState('');
   const [runtimes, setRuntimes] = useState<RuntimeInfo[]>(() => bootstrap.data?.runtimes ?? []);
   const [probing, setProbing] = useState(false);
@@ -1184,7 +1184,7 @@ export function DialogHost() {
     case 'add-project':
       return <AddProjectDialog key="add-project" />;
     case 'hire':
-      return <HireDialog key={`hire-${dialog.roleId || 'any'}`} initialRoleId={dialog.roleId} />;
+      return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':
