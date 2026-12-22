@@ -5,11 +5,13 @@ import { AtSign, LoaderCircle, Send, Sparkles, X } from 'lucide-react';
 import type { Agent, ConfirmationRequest, GroupMessage, Task } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle } from '../data';
+import { useScheduling } from '../data';
 import { useUi } from '../ui-context';
 import { roleForAgent } from '../lib/agents';
 import { timeAgo } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { FieldStamp } from '../components/FieldStamp';
+import { GroupTabs } from '../components/GroupTabs';
 
 const TASK_STATUS: Record<string, string> = {
   todo: '待办',
@@ -32,6 +34,7 @@ export default function GroupRoom() {
   const { currentProjectId, openDialog, toast } = useUi();
   const bundle = useProjectBundle(currentProjectId);
   const chat = useGroupChat(currentProjectId);
+  const scheduling = useScheduling(currentProjectId);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
   const [replyId, setReplyId] = useState<string | null>(null);
@@ -45,6 +48,8 @@ export default function GroupRoom() {
   const coordinator = activeAgents.find((agent) => roleForAgent(agent, roles)?.species === 'goose') ?? null;
   const pending = useMemo(() => (chat.data?.confirmations ?? []).filter((item) => item.status === 'pending'), [chat.data?.confirmations]);
   const pendingKey = pending.map((item) => item.id).join(',');
+  const pendingPlans = (scheduling.data?.planDrafts ?? []).filter((draft) => draft.status === 'pending');
+  const awaitingTasks = (bundle.data?.tasks ?? []).filter((task) => task.status === 'awaiting_review');
   const allTasks = [...(bundle.data?.tasks ?? []), ...(bundle.data?.archivedTasks ?? [])];
 
   useEffect(() => {
@@ -229,6 +234,7 @@ export default function GroupRoom() {
 
   return (
     <div className="page group-room-page">
+      <GroupTabs />
       <header className="group-room-header reveal">
         <div>
           <div className="eyebrow">GROUP ROOM · {project.name}</div>
@@ -300,6 +306,32 @@ export default function GroupRoom() {
         </section>
 
         <aside className="group-room-side">
+          {pendingPlans.length > 0 ? (
+            <section className="paper-sheet group-plan-panel">
+              <div className="eyebrow">PROPOSED PLANS · 待确认计划</div>
+              <h2>大雁递来了计划</h2>
+              {pendingPlans.map((draft) => (
+                <Link key={draft.id} to="/tasks?schedule=1" className="group-plan-item">
+                  <strong>{draft.title}</strong>
+                  <span>{draft.agentName} 提议 · {draft.tasks.length} 项任务 · {draft.schedules.length} 条定时计划</span>
+                  <small>去任务板的自动调度面板确认或调整 →</small>
+                </Link>
+              ))}
+            </section>
+          ) : null}
+          {awaitingTasks.length > 0 ? (
+            <section className="paper-sheet group-delivery-panel">
+              <div className="eyebrow">DELIVERABLES · 待你验收</div>
+              <h2>有交付等你过目</h2>
+              {awaitingTasks.map((task) => (
+                <Link key={task.id} to={`/tasks/${task.id}`} className="group-delivery-item">
+                  <strong>{task.code} · {task.title}</strong>
+                  <span>查看差异、验收清单和交付说明 →</span>
+                </Link>
+              ))}
+              <Link to="/deliveries" className="text-link group-delivery-link">全部交付 →</Link>
+            </section>
+          ) : null}
           {pending.length > 0 ? (
             <section className="paper-sheet group-pending-panel">
               <div className="eyebrow">WAITING FOR YOU · 待你确认</div>

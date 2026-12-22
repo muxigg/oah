@@ -633,10 +633,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       detail: '删除后会少一个兼容路径。',
       options: ['允许删除', '保留旧接口'],
     });
+    createPlanDraft(confirmChatDb, scheduleProject.id, chatAgent.id, {
+      title: '群聊里的待确认计划',
+      tasks: [{ title: '计划里的后续任务', assignee: chatAgent.id }],
+    });
     confirmChatDb.close();
     await page.locator('.sidebar-nav').getByRole('link', { name: /^群聊/ }).click();
     await page.waitForURL(`${base}/group`);
     await page.locator('.group-room-page').waitFor();
+    await page.locator('.group-plan-panel').waitFor();
+    assert.match(await page.locator('.group-plan-panel').innerText(), /群聊里的待确认计划/);
     const chatConfirmationCard = page.locator('.group-confirmation-card').filter({ hasText: '发布前要删除旧版接口吗？' });
     await chatConfirmationCard.waitFor();
     assert.match(await page.locator('.group-reply-context').innerText(), new RegExp(`正在回复 ${chatAgent.name}`));
@@ -664,6 +670,17 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).waitFor();
     assert.match(await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).innerText(), new RegExp(chatAgent.name));
     await page.screenshot({ path: path.join(outDir, 'ui-group-chat.png'), fullPage: true });
+
+    log('Group tabs lead to the new deliveries page');
+    await page.locator('.group-tabs').getByRole('link', { name: '交付' }).click();
+    await page.waitForURL(`${base}/deliveries`);
+    await page.locator('.deliveries-page').waitFor();
+    assert.match(await page.locator('.delivery-done-list').innerText(), /我的第一项彩排任务/);
+    assert.match(await page.locator('.deliveries-page').innerText(), /最近验收过的成果/);
+    assert.equal(await page.locator('.group-tab.is-active').innerText(), '交付');
+    await page.getByRole('link', { name: '任务', exact: true }).click();
+    await page.waitForURL(`${base}/tasks`);
+    await page.locator('.group-tabs').waitFor();
 
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');

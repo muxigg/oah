@@ -8,6 +8,7 @@ import { useUi } from '../ui-context';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { StatusPill } from '../components/StatusPill';
 import { UsageRings } from '../components/UsageRings';
+import { GroupTabs } from '../components/GroupTabs';
 import { roleForAgent } from '../lib/agents';
 import { formatCost, formatDateTime, formatDuration } from '../lib/format';
 import type { Project, UsageCounts } from '../../shared/types';
@@ -166,6 +167,7 @@ export default function UsagePage() {
 
   return (
     <div className="page usage-page">
+      <GroupTabs />
       <header className="usage-header reveal">
         <div>
           <div className="eyebrow">WOODLAND LEDGER · {project.name}</div>

@@ -8,6 +8,7 @@ import { roleForAgent } from '../lib/agents';
 import { TaskCard } from '../components/TaskCard';
 import { FieldStamp } from '../components/FieldStamp';
 import { SchedulingPanel } from '../components/SchedulingPanel';
+import { GroupTabs } from '../components/GroupTabs';
 
 const PRIORITY_WEIGHT: Record<string, number> = { high: 0, normal: 1, low: 2 };
 const COLUMN_PREVIEW_LIMIT = 3;
@@ -93,7 +94,7 @@ export default function TaskBoard() {
   const assigneeFilter = searchParams.get('assignee') ?? 'all';
   const priorityFilter = searchParams.get('priority') ?? 'all';
   const [expandedColumns, setExpandedColumns] = useState<Record<string, boolean>>({});
-  const [showScheduling, setShowScheduling] = useState(false);
+  const [showScheduling, setShowScheduling] = useState(searchParams.get('schedule') === '1');
 
   if (!currentProjectId && !bootstrap.isLoading) {
     return (
@@ -142,6 +143,7 @@ export default function TaskBoard() {
 
   return (
     <div className="page tasks-page">
+      <GroupTabs />
       <header className="board-header reveal">
         <div>
           <div className="eyebrow">TASK BOARD · {project.isDemo ? '示例栖息地' : '我的栖息地'}</div>
