@@ -80,6 +80,17 @@ function controlledTestBlock(role: Role): string {
   ].join('\n');
 }
 
+function keeperConfirmationBlock(role: Role): string {
+  if (!role.allowedTools.includes('shell')) return '';
+  const cli = path.resolve(process.cwd(), 'bin', 'oah-ask.mjs');
+  return [
+    '【需要护林人确认时】',
+    '只有在确实需要护林人拍板才能继续时才使用：验收标准或需求有歧义、要执行有风险或不可逆的操作、发现范围变化、或需要护林人在两个方案里选一个。普通实现细节、进度汇报、可以自己查明的信息不需要问。',
+    `需要确认时，在 shell 里运行：node "${cli}" --question "要确认的问题" [--detail "背景或影响"] [--options "选项一|选项二"]。`,
+    '命令会把确认卡发到群聊，并等待护林人回答（最长约 20 分钟）；拿到回答后 stdout 会打印「护林人的回答：…」，再根据回答继续当前任务。不要在等待时假设答案、不要重复发送同一张确认卡；如果超时或没有等回回答，请在交付说明里如实说明仍在等哪个确认。',
+  ].join('\n');
+}
+
 export interface PromptArgs {
   task: Task;
   role: Role;
@@ -93,7 +104,7 @@ export interface PromptArgs {
 
 export function buildRunPrompt(args: PromptArgs): string {
   const { task, role, agent, project, trigger, feedback, previousRun, willResume } = args;
-  const helperBlocks = [coordinatorToolsBlock(role), controlledTestBlock(role)].filter(Boolean);
+  const helperBlocks = [coordinatorToolsBlock(role), keeperConfirmationBlock(role), controlledTestBlock(role)].filter(Boolean);
   const header =
     trigger === 'feedback'
       ? '这是护林人对你上一轮交付的反馈。请继续完成同一个任务。'

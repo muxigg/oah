@@ -282,8 +282,7 @@ export class RunManager {
 
     const currentRun = (): Run => getRun(this.db, run.id) ?? run;
     let agentEnv: Record<string, string> = {};
-    const needsRunBadge =
-      role.allowedTools.includes('shell') && (role.species === 'goose' || role.allowedTools.includes('test'));
+    const needsRunBadge = role.allowedTools.includes('shell');
     if (needsRunBadge) {
       const token = randomBytes(24).toString('hex');
       active.agentToken = token;
