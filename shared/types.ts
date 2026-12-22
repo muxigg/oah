@@ -178,6 +178,7 @@ export interface GroupChatReport {
   messages: GroupMessage[];
   confirmations: ConfirmationRequest[];
   workOrders: WorkOrder[];
+  coordinatorReplying?: boolean;
 }
 
 export interface WorkOrder {

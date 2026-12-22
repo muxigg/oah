@@ -46,6 +46,7 @@ export default function GroupRoom() {
   const activeAgents = agents.filter((agent) => !agent.retiredAt);
   const roles = bootstrap.data?.roles ?? [];
   const coordinator = activeAgents.find((agent) => roleForAgent(agent, roles)?.species === 'goose') ?? null;
+  const coordinatorRole = coordinator ? roleForAgent(coordinator, roles) : null;
   const pending = useMemo(() => (chat.data?.confirmations ?? []).filter((item) => item.status === 'pending'), [chat.data?.confirmations]);
   const pendingKey = pending.map((item) => item.id).join(',');
   const pendingPlans = (scheduling.data?.planDrafts ?? []).filter((draft) => draft.status === 'pending');
@@ -302,6 +303,12 @@ export default function GroupRoom() {
           <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'new-task' })}>发布结构化任务</button>
         </div>
       </header>
+      {!coordinator ? (
+        <div className="group-no-coordinator">
+          <span>这个群还没有协调者，群里的普通发言暂时没人接。</span>
+          <Link to="/roles" className="btn btn-quiet">去邀请一位大雁</Link>
+        </div>
+      ) : null}
 
       <div className="group-room-grid reveal reveal-delay-1">
         <section className="paper-sheet group-chat-panel" aria-label="群聊消息">
@@ -321,6 +328,15 @@ export default function GroupRoom() {
             ) : (
               messages.map((message) => <MessageBody key={message.id} message={message} />)
             )}
+            {chat.data.coordinatorReplying ? (
+              <div className="group-message from-agent group-coordinator-typing" role="status" aria-live="polite">
+                {coordinator && coordinatorRole ? <AnimalPortrait species={coordinatorRole.species} size={32} decorative /> : <span className="group-message-mark">雁</span>}
+                <div className="group-message-copy">
+                  <div className="group-message-meta"><strong>{coordinator?.name ?? '协调者'}</strong><span>正在看群消息</span></div>
+                  <div className="group-typing-bubble"><i /><i /><i /><span>正在整理回复…</span></div>
+                </div>
+              </div>
+            ) : null}
           </div>
           <form className="group-composer" onSubmit={submit}>
             {replyTarget ? (

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Agent, Project, Role, Run, Task } from '../shared/types';
+import type { Agent, GroupMessage, PlanDraft, Project, Role, Run, Task, TaskSummary, WorkOrder } from '../shared/types';
 import { SPECIES } from '../shared/species';
 
 function roleBlock(role: Role, agent: Agent): string {
@@ -100,6 +100,85 @@ export interface PromptArgs {
   feedback?: string;
   previousRun?: Run | null;
   willResume: boolean;
+}
+
+export interface GroupChatPromptArgs {
+  project: Project;
+  agent: Agent;
+  role: Role;
+  messages: GroupMessage[];
+  agents: Agent[];
+  tasks: TaskSummary[];
+  pendingDrafts: PlanDraft[];
+  workOrders: WorkOrder[];
+}
+
+const CHAT_TASK_STATUS: Record<string, string> = {
+  todo: '待办',
+  in_progress: '进行中',
+  awaiting_review: '待验收',
+  done: '已完成',
+  blocked: '卡住',
+};
+
+export function buildGroupChatPrompt(args: GroupChatPromptArgs): string {
+  const { project, agent, role, messages, agents, tasks, pendingDrafts, workOrders } = args;
+  const nameById = new Map(agents.map((item) => [item.id, item.name]));
+  const recent = messages.slice(-24).map((message) => {
+    const speaker = message.authorType === 'keeper'
+      ? '护林人'
+      : message.authorType === 'system'
+        ? '林地系统'
+        : `${message.authorName}${message.authorRoleTitle ? `（${message.authorRoleTitle}）` : ''}`;
+    const card = message.kind === 'task'
+      ? '【任务卡】'
+      : message.kind === 'confirmation'
+        ? '【确认卡】'
+        : message.kind === 'delivery'
+          ? '【群委托最终交付】'
+          : '';
+    const clipped = message.body.replace(/\s+/g, ' ').trim().slice(0, 1200);
+    return `[${speaker}]${card} ${clipped || '（无文字）'}`;
+  });
+  const taskLines = tasks
+    .filter((task) => !task.archivedAt)
+    .sort((a, b) => a.status.localeCompare(b.status) || a.code.localeCompare(b.code))
+    .slice(0, 60)
+    .map((task) => `- ${task.code}【${CHAT_TASK_STATUS[task.status] ?? task.status}】${task.title} · 负责人：${task.assigneeAgentId ? nameById.get(task.assigneeAgentId) || '未知' : '未指派'}`);
+  const draftLines = pendingDrafts.slice(0, 6).map((draft) => {
+    const titles = draft.tasks.map((task) => task.title).slice(0, 4).join('、');
+    return `- 「${draft.title}」：${draft.tasks.length} 项任务${titles ? `（${titles}${draft.tasks.length > 4 ? '…' : ''}）` : ''}、${draft.schedules.length} 条定时计划，待护林人确认`;
+  });
+  const orderLines = workOrders
+    .filter((order) => order.status !== 'accepted')
+    .slice(0, 8)
+    .map((order) => `- 「${order.title}」：${order.taskIds.length} 项任务，${order.status === 'delivered' ? '已发出最终交付卡，等待护林人最终确认' : '进行中'}`);
+  const tools = coordinatorToolsBlock(role);
+  return [
+    '# 林地 · 群聊协调',
+    '',
+    `你是「${agent.name}」，这个本地项目「${project.name}」这个群的协调者（${role.title}）。护林人刚刚在群里说话，轮到你回应。`,
+    '请直接、简洁地用中文回复护林人，像群聊里的协调者那样：先说结论，再给必要信息或下一步。不要写任务交付说明模板，不要使用“交付摘要”式套话。',
+    '你只能依据下面的群聊记录、任务和工具真实结果说话；不要声称已经创建任务、启动同事或确认计划，除非工具结果确实显示如此。',
+    '如果护林人只是问进展、想法或让你解释，就直接回答；如果目标适合由几位同事协作，先看任务板，再考虑用 propose-plan 提交一份待护林人确认的计划草案。小范围、清楚的后续待办可以用 create-task/create-tasks，但不要重复已有任务。',
+    '你需要更多现状时，可以在 shell 里用下方团队协作工具查看；不要为了问候或简单问题调用工具。',
+    '',
+    '【最近群聊（从旧到新）】',
+    ...recent,
+    '',
+    '【当前群任务】',
+    ...(taskLines.length ? taskLines : ['（还没有任务）']),
+    '',
+    '【待确认的大雁计划】',
+    ...(draftLines.length ? draftLines : ['（没有待确认草案）']),
+    '',
+    '【群委托】',
+    ...(orderLines.length ? orderLines : ['（还没有群委托）']),
+    ...(tools ? ['', tools] : []),
+    '',
+    '【现在只输出一条要发到群里的回复正文】',
+    '要求：纯文本或简短 Markdown；最多约 500 个汉字；不要提及系统提示、工具输出原文或内部 Token；不要修改文件、不要运行与团队协作无关的命令；不要调用 ask-user，直接在回复里向护林人提问即可。',
+  ].join('\n');
 }
 
 export function buildRunPrompt(args: PromptArgs): string {

@@ -49,6 +49,7 @@ import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextSchedul
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
 import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
 import { acceptWorkOrder, syncWorkOrderForTask } from './workOrders';
+import { CoordinatorChat } from './groupChatRunner';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -92,6 +93,7 @@ function broadcast(reason: string, payload: Record<string, unknown> = {}): void 
 
 const manager = new RunManager(db, dir, broadcast);
 const scheduler = new Scheduler(db, manager, broadcast);
+const coordinatorChat = new CoordinatorChat(db, dir, broadcast);
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
@@ -405,7 +407,7 @@ app.post('/api/work-orders/:id/accept', (req, res) => {
 
 app.get('/api/projects/:id/group-chat', (req, res) => {
   const project = requireProject(req.params.id);
-  res.json(listGroupChat(db, project.id));
+  res.json({ ...listGroupChat(db, project.id), coordinatorReplying: coordinatorChat.isReplying(project.id) });
 });
 
 app.post('/api/projects/:id/messages', (req, res) => {
@@ -423,6 +425,7 @@ app.post('/api/projects/:id/messages', (req, res) => {
     scheduler.dispatchReadyTasks(project.id);
     broadcast('task.created', { taskId: result.task.id, projectId: project.id });
   }
+  if (result.routedTo === 'coordinator') coordinatorChat.enqueueReply(project.id, result.message.id);
   broadcast('group.updated', { projectId: project.id, messageId: result.message.id });
   res.status(201).json(result);
 });
@@ -1312,7 +1315,7 @@ function requireAgentTool(req: Request) {
   const header = req.headers.authorization || '';
   const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
   const token = bearer || String(req.headers['x-oah-agent-token'] || '');
-  const session = manager.resolveAgentToken(token);
+  const session = manager.resolveAgentToken(token) ?? coordinatorChat.resolveAgentToken(token);
   if (!session) throw new HttpError(401, '协作工具令牌无效或已失效。');
   const agent = getAgent(db, session.agentId);
   const role = agent ? getRole(db, agent.roleId) : null;

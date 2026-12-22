@@ -625,7 +625,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '整理发布后的巡检说明'));
     assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '执行一次巡检并记录结果'));
 
-    log('Group chat: context reply without @, and @ direct task assignment');
+    log('Group chat: coordinator auto reply, context reply without @, and @ direct task assignment');
     const chatAgent = bundleAfterDraft.agents.find((agent: any) => !agent.retiredAt);
     assert.ok(chatAgent, 'an active colleague is available for chat');
     const confirmChatDb = openDatabase(path.join(tmp, 'data'));
@@ -638,6 +638,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       title: '群聊里的待确认计划',
       tasks: [{ title: '计划里的后续任务', assignee: chatAgent.id }],
     });
+    let chatCoordinatorId = (confirmChatDb.prepare(
+      "SELECT a.id FROM agents a JOIN roles r ON r.id = a.role_id WHERE a.project_id = ? AND a.retired_at IS NULL AND r.species = 'goose' LIMIT 1",
+    ).get(scheduleProject.id) as any)?.id as string | undefined;
+    if (!chatCoordinatorId) {
+      chatCoordinatorId = 'ui-group-coordinator';
+      confirmChatDb.prepare(
+        'INSERT INTO agents (id, project_id, role_id, name, runtime, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(chatCoordinatorId, scheduleProject.id, 'goose', '大雁', 'demo', new Date().toISOString());
+    }
     confirmChatDb.close();
     await page.locator('.sidebar-nav').getByRole('link', { name: /^群聊/ }).click();
     await page.waitForURL(`${base}/group`);
@@ -656,6 +665,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     });
     await chatConfirmationCard.getByText('你的回答：先保留旧接口，发布后再清理').waitFor();
     assert.equal(await page.locator('.group-reply-context').count(), 0);
+
+    await page.getByLabel('群消息').fill('大雁，群里现在最需要做什么？');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await waitFor('coordinator auto reply arrives', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/group-chat`)).json();
+      return report.messages.some((message: any) => message.authorType === 'agent' && message.kind === 'text' && message.authorAgentId === chatCoordinatorId);
+    });
+    await page.locator('.group-message.from-agent').filter({ hasText: '彩排交付完成' }).waitFor();
 
     await page.getByLabel('群消息').fill('@');
     const mentionOption = page.locator('.group-mention-menu button').filter({ hasText: chatAgent.name }).first();

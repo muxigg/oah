@@ -253,6 +253,24 @@ export function openDatabase(dir: string): DB {
       answered_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS chat_turns (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      trigger_message_id TEXT REFERENCES group_messages(id) ON DELETE SET NULL,
+      agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      reply_message_id TEXT,
+      session_id TEXT,
+      error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      ended_at TEXT,
+      duration_ms INTEGER,
+      input_tokens INTEGER,
+      output_tokens INTEGER,
+      cost_usd REAL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_agent_id);
@@ -268,6 +286,7 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_work_orders_project ON work_orders(project_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_messages_project ON group_messages(project_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_confirmation_requests_project ON confirmation_requests(project_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_chat_turns_project ON chat_turns(project_id, created_at);
   `);
   const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
   if (!runColumns.some((column) => column.name === 'runtime')) {
