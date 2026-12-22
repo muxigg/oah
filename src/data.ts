@@ -6,6 +6,7 @@ import type {
   BackupsReport,
   Bootstrap,
   DiagnosticsReport,
+  GroupChatReport,
   ProjectBundle,
   RuntimeInfo,
   SchedulingReport,
@@ -87,6 +88,14 @@ export function useScheduling(projectId: string | null) {
   return useQuery({
     queryKey: ['scheduling', projectId],
     queryFn: () => api<SchedulingReport>('GET', `/api/projects/${projectId}/scheduling`),
+    enabled: Boolean(projectId),
+  });
+}
+
+export function useGroupChat(projectId: string | null) {
+  return useQuery({
+    queryKey: ['group-chat', projectId],
+    queryFn: () => api<GroupChatReport>('GET', `/api/projects/${projectId}/group-chat`),
     enabled: Boolean(projectId),
   });
 }

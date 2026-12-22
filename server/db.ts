@@ -206,6 +206,36 @@ export function openDatabase(dir: string): DB {
       applied TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS group_messages (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      author_type TEXT NOT NULL,
+      author_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      kind TEXT NOT NULL DEFAULT 'text',
+      body TEXT NOT NULL DEFAULT '',
+      mentions TEXT NOT NULL DEFAULT '[]',
+      task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+      confirmation_id TEXT,
+      reply_to_message_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS confirmation_requests (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      question TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      options TEXT NOT NULL DEFAULT '[]',
+      allow_free_text INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'pending',
+      answer TEXT NOT NULL DEFAULT '',
+      answer_message_id TEXT,
+      created_at TEXT NOT NULL,
+      answered_at TEXT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_agent_id);
@@ -218,6 +248,8 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_schedules_project ON schedules(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_occurrences_schedule ON schedule_occurrences(schedule_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_plan_drafts_project ON plan_drafts(project_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_group_messages_project ON group_messages(project_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_confirmation_requests_project ON confirmation_requests(project_id, created_at);
   `);
   const runColumns = db.prepare('PRAGMA table_info(runs)').all() as any[];
   if (!runColumns.some((column) => column.name === 'runtime')) {

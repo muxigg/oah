@@ -138,6 +138,46 @@ export interface PlanDraft {
   applied: PlanDraftApplied | null;
 }
 
+export type GroupMessageKind = 'text' | 'task' | 'confirmation' | 'system';
+
+export interface GroupMessage {
+  id: string;
+  projectId: string;
+  authorType: 'keeper' | 'agent' | 'system';
+  authorAgentId: string | null;
+  authorName: string;
+  authorRoleTitle: string;
+  kind: GroupMessageKind;
+  body: string;
+  mentions: string[];
+  taskId: string | null;
+  confirmationId: string | null;
+  replyToMessageId: string | null;
+  createdAt: string;
+}
+
+export interface ConfirmationRequest {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  agentId: string;
+  agentName: string;
+  question: string;
+  detail: string;
+  options: string[];
+  allowFreeText: boolean;
+  status: 'pending' | 'answered' | 'dismissed';
+  answer: string;
+  answerMessageId: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+}
+
+export interface GroupChatReport {
+  messages: GroupMessage[];
+  confirmations: ConfirmationRequest[];
+}
+
 export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';
 
 export interface ProjectSummary extends Project {

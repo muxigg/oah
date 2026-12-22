@@ -47,6 +47,7 @@ import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
+import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -393,6 +394,30 @@ app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
   const draft = dismissPlanDraft(db, req.params.id, new Date());
   broadcast('scheduling.updated', { projectId: draft.projectId });
   res.json(draft);
+});
+
+app.get('/api/projects/:id/group-chat', (req, res) => {
+  const project = requireProject(req.params.id);
+  res.json(listGroupChat(db, project.id));
+});
+
+app.post('/api/projects/:id/messages', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(
+    z.object({
+      body: z.string().trim().min(1, '请写点内容再发送').max(4000),
+      mentions: z.array(z.string()).max(20).optional().default([]),
+      replyToConfirmationId: z.string().trim().min(1).nullable().optional(),
+    }),
+    req.body ?? {},
+  );
+  const result = postKeeperMessage(db, project.id, body);
+  if (result.task) {
+    scheduler.dispatchReadyTasks(project.id);
+    broadcast('task.created', { taskId: result.task.id, projectId: project.id });
+  }
+  broadcast('group.updated', { projectId: project.id, messageId: result.message.id });
+  res.status(201).json(result);
 });
 
 app.get('/api/projects/:id/workspaces', (req, res) => {
@@ -1474,6 +1499,35 @@ app.post('/api/agent-tools/plan-drafts', (req, res) => {
   const draft = createPlanDraft(db, project.id, agent.id, req.body);
   broadcast('scheduling.updated', { projectId: project.id });
   res.status(201).json(draft);
+});
+
+app.post('/api/agent-tools/confirmations', (req, res) => {
+  const { session, agent, role } = requireAgentTool(req);
+  const project = requireProject(session.projectId);
+  const body = parse(
+    z.object({
+      taskId: z.string().trim().min(1).optional(),
+      question: z.string().trim().min(1, '要确认的问题不能为空').max(300),
+      detail: z.string().max(3000).optional().default(''),
+      options: z.array(z.string().trim().min(1).max(80)).max(5).optional().default([]),
+      allowFreeText: z.boolean().optional().default(true),
+    }),
+    req.body ?? {},
+  );
+  const task = body.taskId ? requireTask(body.taskId) : requireTask(session.taskId);
+  if (task.projectId !== project.id) throw new HttpError(403, '这项任务不属于当前群。');
+  if (task.assigneeAgentId !== agent.id && role.species !== 'goose') throw new HttpError(403, '只有负责这项任务的同事或协调者可以发起确认。');
+  const created = createConfirmationRequest(db, project.id, agent.id, { ...body, taskId: task.id });
+  broadcast('group.updated', { projectId: project.id, confirmationId: created.confirmation.id });
+  res.status(201).json(created.confirmation);
+});
+
+app.get('/api/agent-tools/confirmations/:id', (req, res) => {
+  const { agent } = requireAgentTool(req);
+  const confirmation = getConfirmationRequest(db, req.params.id);
+  if (!confirmation) throw new HttpError(404, '没有找到这条确认请求。');
+  if (confirmation.agentId !== agent.id) throw new HttpError(403, '只能查看自己发起的确认。');
+  res.json(confirmation);
 });
 
 const activeTestRuns = new Set<string>();

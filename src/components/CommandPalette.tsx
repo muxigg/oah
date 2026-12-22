@@ -39,6 +39,7 @@ const TASK_STATUS: Record<TaskStatus, string> = {
 
 const PAGE_ITEMS: Array<{ label: string; sub: string; to: string }> = [
   { label: '栖息地', sub: '今日的林地', to: '/' },
+  { label: '群聊', sub: '和大雁、同事说话，或 @ 直接派任务', to: '/group' },
   { label: '任务板', sub: '安排与验收', to: '/tasks' },
   { label: '归档架', sub: '收好的旧任务', to: '/archive' },
   { label: '用量账本', sub: '轮次、Token 与预算', to: '/usage' },

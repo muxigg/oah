@@ -18,6 +18,7 @@ import RuntimesPage from './pages/Runtimes';
 import BackupsPage from './pages/Backups';
 import ProjectSettingsPage from './pages/ProjectSettings';
 import DiagnosticsPage from './pages/Diagnostics';
+import GroupRoom from './pages/GroupRoom';
 import NotificationWatcher from './components/NotificationWatcher';
 import CommandPalette from './components/CommandPalette';
 import { SERVER_EVENT } from './notifications';
@@ -187,6 +188,7 @@ export default function App() {
         <main className="main-area" id="main-content">
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/group" element={<GroupRoom />} />
             <Route path="/tasks" element={<TaskBoard />} />
             <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
             <Route path="/archive" element={<ArchivePage />} />

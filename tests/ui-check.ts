@@ -13,6 +13,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { openDatabase } from '../server/db';
 import { createPlanDraft } from '../server/planDrafts';
+import { createConfirmationRequest } from '../server/groupChat';
 
 const root = path.resolve(import.meta.dirname, '..');
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -115,8 +116,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     });
 
     await page.goto(base, { waitUntil: 'networkidle' });
-    assert.equal(await page.locator('.sidebar-nav .nav-item').count(), 6);
-    assert.deepEqual(await page.locator('.sidebar-nav .nav-label').allInnerTexts(), ['栖息地', '任务板', '归档架', '用量账本', '运行方式', '角色图鉴']);
+    assert.equal(await page.locator('.sidebar-nav .nav-item').count(), 7);
+    assert.deepEqual(await page.locator('.sidebar-nav .nav-label').allInnerTexts(), ['栖息地', '群聊', '任务板', '归档架', '用量账本', '运行方式', '角色图鉴']);
     assert.equal(await page.locator('.sidebar-search-trigger').count(), 0);
     assert.equal(await page.locator('.sidebar-utility-nav .sidebar-tool-item').count(), 3);
     log('Empty clearing: connect a Git repository through the dialog');
@@ -622,6 +623,47 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     const bundleAfterDraft = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
     assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '整理发布后的巡检说明'));
     assert.ok(bundleAfterDraft.tasks.some((task: any) => task.title === '执行一次巡检并记录结果'));
+
+    log('Group chat: context reply without @, and @ direct task assignment');
+    const chatAgent = bundleAfterDraft.agents.find((agent: any) => !agent.retiredAt);
+    assert.ok(chatAgent, 'an active colleague is available for chat');
+    const confirmChatDb = openDatabase(path.join(tmp, 'data'));
+    const chatConfirmation = createConfirmationRequest(confirmChatDb, scheduleProject.id, chatAgent.id, {
+      question: '发布前要删除旧版接口吗？',
+      detail: '删除后会少一个兼容路径。',
+      options: ['允许删除', '保留旧接口'],
+    });
+    confirmChatDb.close();
+    await page.locator('.sidebar-nav').getByRole('link', { name: /^群聊/ }).click();
+    await page.waitForURL(`${base}/group`);
+    await page.locator('.group-room-page').waitFor();
+    const chatConfirmationCard = page.locator('.group-confirmation-card').filter({ hasText: '发布前要删除旧版接口吗？' });
+    await chatConfirmationCard.waitFor();
+    assert.match(await page.locator('.group-reply-context').innerText(), new RegExp(`正在回复 ${chatAgent.name}`));
+    await page.getByLabel('群消息').fill('先保留旧接口，发布后再清理');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await waitFor('confirmation answered without @', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/group-chat`)).json();
+      const item = report.confirmations.find((confirmation: any) => confirmation.id === chatConfirmation.confirmation.id);
+      return item?.status === 'answered' && item.answer === '先保留旧接口，发布后再清理';
+    });
+    await chatConfirmationCard.getByText('你的回答：先保留旧接口，发布后再清理').waitFor();
+    assert.equal(await page.locator('.group-reply-context').count(), 0);
+
+    await page.getByLabel('群消息').fill('@');
+    const mentionOption = page.locator('.group-mention-menu button').filter({ hasText: chatAgent.name }).first();
+    await mentionOption.waitFor();
+    await mentionOption.click();
+    assert.match(await page.getByLabel('群消息').inputValue(), new RegExp(`@${chatAgent.name}`));
+    await page.getByLabel('群消息').pressSequentially(' 群聊派单任务');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await waitFor('task created from @ mention', async () => {
+      const bundleNow = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
+      return bundleNow.tasks.find((task: any) => task.title === '群聊派单任务' && task.assigneeAgentId === chatAgent.id);
+    });
+    await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).waitFor();
+    assert.match(await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).innerText(), new RegExp(chatAgent.name));
+    await page.screenshot({ path: path.join(outDir, 'ui-group-chat.png'), fullPage: true });
 
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');

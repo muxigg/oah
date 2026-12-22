@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, Plug, Plus, Settings2, TreePine } from 'lucide-react';
+import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, MessageSquareText, Plug, Plus, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
@@ -8,6 +8,7 @@ import { ThemeSwitcher } from './ThemeSwitcher';
 
 const NAV = [
   { to: '/', label: '栖息地', hint: '今日的林地', icon: Home, end: true },
+  { to: '/group', label: '群聊', hint: '大雁与同事', icon: MessageSquareText, end: false },
   { to: '/tasks', label: '任务板', hint: '安排与验收', icon: ClipboardList, end: false },
   { to: '/archive', label: '归档架', hint: '收好的旧任务', icon: Archive, end: false },
   { to: '/usage', label: '用量账本', hint: '轮次与耗时', icon: BarChart3, end: false },
