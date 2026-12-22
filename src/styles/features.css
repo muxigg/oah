@@ -2941,31 +2941,6 @@
   padding: 0 4px;
 }
 
-.group-chat-strip {
-  display: flex;
-  flex: none;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 8px 10px;
-}
-
-.group-chat-strip strong {
-  display: block;
-  margin-top: 3px;
-  color: var(--ink);
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.group-chat-strip .group-chat-presence {
-  flex: none;
-  padding-bottom: 1px;
-  font-size: 9.5px;
-}
-
 .group-stage-page .group-message-list {
   flex: 1;
   min-height: 0;

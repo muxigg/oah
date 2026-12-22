@@ -372,16 +372,6 @@ export default function GroupRoom() {
 
       <div className="group-stage-layout">
         <section className="group-chat-stage" aria-label="群聊消息">
-          <div className="group-chat-strip">
-            <div>
-              <div className="eyebrow">CONVERSATION · 群聊</div>
-              <strong>说给群里，大家一起把事做完</strong>
-            </div>
-            <span className="group-chat-presence">
-              {messages.length} 条消息 · {chat.data.coordinatorReplying ? `${coordinator?.name ?? '协调者'} 正在读群…` : '实时同步中'}
-            </span>
-          </div>
-
           <div className="group-message-list group-flow" ref={listRef}>
             {messages.length === 0 ? (
               <div className="group-chat-empty group-chat-empty-rich">
