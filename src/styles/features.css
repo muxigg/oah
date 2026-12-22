@@ -2773,3 +2773,114 @@
     align-items: flex-start;
   }
 }
+
+/* ------------------------------ work order delivery ------------------------- */
+
+.group-workorder-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid rgba(70, 103, 78, 0.34);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(229, 239, 220, 0.62), rgba(250, 245, 228, 0.5));
+  box-shadow: 0 5px 18px rgba(51, 72, 55, 0.05);
+}
+
+.group-workorder-card.is-accepted {
+  border-color: rgba(70, 103, 78, 0.18);
+  background: rgba(238, 240, 223, 0.42);
+}
+
+.group-workorder-kicker {
+  margin-top: 2px;
+  color: var(--moss);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+}
+
+.group-workorder-card h3 {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.group-workorder-summary {
+  margin: 5px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.group-workorder-body {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  color: var(--ink-2);
+  border-radius: 9px;
+  background: rgba(255, 253, 247, 0.55);
+  font-size: 10.5px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
+.group-workorder-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.group-workorder-task {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+  color: var(--ink);
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.group-workorder-task:hover {
+  text-decoration: underline;
+}
+
+.group-workorder-task span {
+  flex: none;
+  color: var(--moss);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.group-workorder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(70, 103, 78, 0.18);
+}
+
+.group-workorder-actions span {
+  flex: 1;
+  min-width: 160px;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.group-workorder-actions .btn {
+  padding: 7px 11px;
+  font-size: 10.5px;
+}
+
+.group-workorder-done {
+  margin-top: 10px;
+  padding-top: 8px;
+  color: var(--moss);
+  border-top: 1px solid rgba(70, 103, 78, 0.18);
+  font-size: 10px;
+}

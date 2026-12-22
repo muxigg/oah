@@ -138,7 +138,7 @@ export interface PlanDraft {
   applied: PlanDraftApplied | null;
 }
 
-export type GroupMessageKind = 'text' | 'task' | 'confirmation' | 'system';
+export type GroupMessageKind = 'text' | 'task' | 'confirmation' | 'delivery' | 'system';
 
 export interface GroupMessage {
   id: string;
@@ -152,6 +152,7 @@ export interface GroupMessage {
   mentions: string[];
   taskId: string | null;
   confirmationId: string | null;
+  workOrderId: string | null;
   replyToMessageId: string | null;
   createdAt: string;
 }
@@ -176,6 +177,24 @@ export interface ConfirmationRequest {
 export interface GroupChatReport {
   messages: GroupMessage[];
   confirmations: ConfirmationRequest[];
+  workOrders: WorkOrder[];
+}
+
+export interface WorkOrder {
+  id: string;
+  projectId: string;
+  title: string;
+  summary: string;
+  status: 'active' | 'delivered' | 'accepted';
+  leadAgentId: string | null;
+  leadAgentName: string;
+  createdFromDraftId: string | null;
+  taskIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  deliveredAt: string | null;
+  acceptedAt: string | null;
+  deliveryMessageId: string | null;
 }
 
 export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';
@@ -225,6 +244,7 @@ export interface Task {
   priority: Priority;
   status: TaskStatus;
   dependsOn: string[];
+  workOrderId: string | null;
   branch: string | null;
   worktreePath: string | null;
   baseBranch: string | null;

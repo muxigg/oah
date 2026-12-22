@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ConfirmationRequest, GroupChatReport, GroupMessage, Task } from '../shared/types';
 import { addActivity, getAgent, getRole, getTask, nextTaskCode, nowIso, type DB } from './db';
 import { HttpError } from './errors';
+import { listWorkOrders } from './workOrders';
 
 function parseStringArray(raw: string): string[] {
   try {
@@ -25,6 +26,7 @@ function mapGroupMessage(row: any): GroupMessage {
     mentions: parseStringArray(row.mentions),
     taskId: row.task_id ?? null,
     confirmationId: row.confirmation_id ?? null,
+    workOrderId: row.work_order_id ?? null,
     replyToMessageId: row.reply_to_message_id ?? null,
     createdAt: row.created_at,
   };
@@ -71,7 +73,7 @@ function getGroupMessage(db: DB, id: string): GroupMessage | null {
 export function listGroupChat(db: DB, projectId: string): GroupChatReport {
   const messages = (db.prepare(`${MESSAGE_SELECT} WHERE m.project_id = ? ORDER BY m.created_at ASC, m.rowid ASC`).all(projectId) as any[]).map(mapGroupMessage);
   const confirmations = (db.prepare(`${CONFIRMATION_SELECT} WHERE c.project_id = ? ORDER BY c.created_at ASC`).all(projectId) as any[]).map(mapConfirmation);
-  return { messages, confirmations };
+  return { messages, confirmations, workOrders: listWorkOrders(db, projectId) };
 }
 
 export interface ConfirmationInput {

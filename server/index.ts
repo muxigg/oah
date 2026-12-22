@@ -48,6 +48,7 @@ import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
 import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
+import { acceptWorkOrder, syncWorkOrderForTask } from './workOrders';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
 import { diffLineAnchor, parseUnifiedDiff } from '../shared/diff-view';
@@ -394,6 +395,12 @@ app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
   const draft = dismissPlanDraft(db, req.params.id, new Date());
   broadcast('scheduling.updated', { projectId: draft.projectId });
   res.json(draft);
+});
+
+app.post('/api/work-orders/:id/accept', (req, res) => {
+  const workOrder = acceptWorkOrder(db, req.params.id, new Date());
+  broadcast('group.updated', { projectId: workOrder.projectId, workOrderId: workOrder.id });
+  res.json(workOrder);
 });
 
 app.get('/api/projects/:id/group-chat', (req, res) => {
@@ -1235,6 +1242,8 @@ app.post('/api/tasks/:id/approve', (req, res) => {
   const body = parse(approveSchema, req.body ?? {});
   const result = manager.approveTask(req.params.id, { autoStartDependents: body.autoStartDependents });
   scheduler.dispatchReadyTasks(result.task.projectId);
+  const delivery = syncWorkOrderForTask(db, result.task.id);
+  if (delivery) broadcast('group.updated', { projectId: result.task.projectId, messageId: delivery.messageId });
   res.json(result);
 });
 

@@ -198,7 +198,11 @@ export function createPlanDraft(db: DB, projectId: string, agentId: string, inpu
   return getPlanDraft(db, id)!;
 }
 
-export function approvePlanDraft(db: DB, draftId: string, now = new Date()): { draft: PlanDraft; applied: PlanDraftApplied; projectId: string } {
+export function approvePlanDraft(
+  db: DB,
+  draftId: string,
+  now = new Date(),
+): { draft: PlanDraft; applied: PlanDraftApplied; projectId: string; workOrderId: string | null } {
   const row = db.prepare('SELECT * FROM plan_drafts WHERE id = ?').get(draftId) as any;
   if (!row) throw new HttpError(404, '没有找到这份计划草案。');
   if (row.status !== 'pending') throw new HttpError(409, '这份计划草案已经处理过了。');
@@ -247,6 +251,7 @@ export function approvePlanDraft(db: DB, draftId: string, now = new Date()): { d
   });
 
   const stamp = now.toISOString();
+  const workOrderId = preparedTasks.length > 0 ? randomUUID() : null;
   const appliedTasks: PlanDraftApplied['tasks'] = [];
   const appliedSchedules: PlanDraftApplied['schedules'] = [];
   db.exec('BEGIN IMMEDIATE');
@@ -257,10 +262,16 @@ export function approvePlanDraft(db: DB, draftId: string, now = new Date()): { d
       const id = taskIds[index];
       const code = nextTaskCode(db, projectId);
       db.prepare(
-        `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
-      ).run(id, projectId, code, task.title, task.brief, task.acceptance, task.assigneeId, task.priority, JSON.stringify(task.dependencyIds), stamp, stamp);
+        `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, work_order_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?)`,
+      ).run(id, projectId, code, task.title, task.brief, task.acceptance, task.assigneeId, task.priority, JSON.stringify(task.dependencyIds), workOrderId, stamp, stamp);
       codeById.set(id, code);
+    }
+    if (workOrderId) {
+      db.prepare(
+        `INSERT INTO work_orders (id, project_id, title, summary, lead_agent_id, created_from_draft_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      ).run(workOrderId, projectId, draft.title, draft.summary, draft.agentId, draft.id, stamp, stamp);
     }
     for (let index = 0; index < preparedTasks.length; index += 1) {
       const task = preparedTasks[index];
@@ -284,7 +295,7 @@ export function approvePlanDraft(db: DB, draftId: string, now = new Date()): { d
     const applied: PlanDraftApplied = { tasks: appliedTasks, schedules: appliedSchedules };
     db.prepare("UPDATE plan_drafts SET status = 'approved', decided_at = ?, applied = ? WHERE id = ? AND status = 'pending'").run(stamp, JSON.stringify(applied), draft.id);
     db.exec('COMMIT');
-    return { draft: getPlanDraft(db, draft.id)!, applied, projectId };
+    return { draft: getPlanDraft(db, draft.id)!, applied, projectId, workOrderId };
   } catch (error) {
     try {
       db.exec('ROLLBACK');

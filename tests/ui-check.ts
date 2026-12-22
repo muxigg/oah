@@ -14,6 +14,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { openDatabase } from '../server/db';
 import { createPlanDraft } from '../server/planDrafts';
 import { createConfirmationRequest } from '../server/groupChat';
+import { syncWorkOrderForTask } from '../server/workOrders';
 
 const root = path.resolve(import.meta.dirname, '..');
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -670,6 +671,32 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).waitFor();
     assert.match(await page.locator('.group-task-card').filter({ hasText: '群聊派单任务' }).innerText(), new RegExp(chatAgent.name));
     await page.screenshot({ path: path.join(outDir, 'ui-group-chat.png'), fullPage: true });
+
+    log('Work order: work-order delivery card and final acceptance in the group room');
+    const orderBundle = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
+    const orderTasks = orderBundle.tasks.filter((task: any) => task.title === '整理发布后的巡检说明' || task.title === '执行一次巡检并记录结果');
+    assert.equal(orderTasks.length, 2);
+    assert.ok(orderTasks.every((task: any) => task.workOrderId), 'approved plan tasks belong to a work order');
+    assert.equal(orderTasks[0].workOrderId, orderTasks[1].workOrderId);
+    const finishOrderDb = openDatabase(path.join(tmp, 'data'));
+    for (const task of orderTasks) {
+      finishOrderDb.prepare("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?").run(new Date().toISOString(), task.id);
+    }
+    const deliveredOrder = syncWorkOrderForTask(finishOrderDb, orderTasks[0].id);
+    finishOrderDb.close();
+    assert.equal(deliveredOrder?.workOrder.title, '发布后的巡检安排');
+    await page.reload();
+    const workOrderCard = page.locator('.group-workorder-card').filter({ hasText: '发布后的巡检安排' });
+    await workOrderCard.waitFor();
+    assert.match(await workOrderCard.innerText(), /群委托最终交付/);
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(outDir, 'ui-work-order.png'), fullPage: true });
+    await workOrderCard.getByRole('button', { name: '确认最终交付' }).click();
+    await waitFor('work order accepted', async () => {
+      const chatNow = await (await fetch(`${base}/api/projects/${scheduleProject.id}/group-chat`)).json();
+      return chatNow.workOrders.find((order: any) => order.id === orderTasks[0].workOrderId)?.status === 'accepted';
+    });
+    await page.locator('.group-workorder-card.is-accepted').filter({ hasText: '发布后的巡检安排' }).waitFor();
 
     log('Group tabs lead to the new deliveries page');
     await page.locator('.group-tabs').getByRole('link', { name: '交付' }).click();

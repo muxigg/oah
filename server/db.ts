@@ -87,6 +87,7 @@ export function openDatabase(dir: string): DB {
       priority TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'todo',
       depends_on TEXT NOT NULL DEFAULT '[]',
+      work_order_id TEXT,
       branch TEXT,
       worktree_path TEXT,
       base_branch TEXT,
@@ -206,6 +207,21 @@ export function openDatabase(dir: string): DB {
       applied TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS work_orders (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      lead_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      created_from_draft_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      delivered_at TEXT,
+      accepted_at TEXT,
+      delivery_message_id TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS group_messages (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -216,6 +232,7 @@ export function openDatabase(dir: string): DB {
       mentions TEXT NOT NULL DEFAULT '[]',
       task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
       confirmation_id TEXT,
+      work_order_id TEXT,
       reply_to_message_id TEXT,
       created_at TEXT NOT NULL
     );
@@ -248,6 +265,7 @@ export function openDatabase(dir: string): DB {
     CREATE INDEX IF NOT EXISTS idx_schedules_project ON schedules(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_occurrences_schedule ON schedule_occurrences(schedule_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_plan_drafts_project ON plan_drafts(project_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_work_orders_project ON work_orders(project_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_messages_project ON group_messages(project_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_confirmation_requests_project ON confirmation_requests(project_id, created_at);
   `);
@@ -290,6 +308,14 @@ export function openDatabase(dir: string): DB {
   if (!taskColumns.some((column) => column.name === 'acceptance_checks')) {
     db.exec("ALTER TABLE tasks ADD COLUMN acceptance_checks TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!taskColumns.some((column) => column.name === 'work_order_id')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN work_order_id TEXT');
+  }
+  const groupMessageColumns = db.prepare('PRAGMA table_info(group_messages)').all() as any[];
+  if (!groupMessageColumns.some((column) => column.name === 'work_order_id')) {
+    db.exec('ALTER TABLE group_messages ADD COLUMN work_order_id TEXT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_work_order ON tasks(work_order_id)');
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];
   if (!agentColumns.some((column) => column.name === 'retired_at')) {
     db.exec('ALTER TABLE agents ADD COLUMN retired_at TEXT');
@@ -413,6 +439,7 @@ export function mapTask(r: any): Task {
         return [];
       }
     })(),
+    workOrderId: r.work_order_id ?? null,
     branch: r.branch ?? null,
     worktreePath: r.worktree_path ?? null,
     baseBranch: r.base_branch ?? null,

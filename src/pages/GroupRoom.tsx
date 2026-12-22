@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AtSign, LoaderCircle, Send, Sparkles, X } from 'lucide-react';
-import type { Agent, ConfirmationRequest, GroupMessage, Task } from '../../shared/types';
+import type { Agent, ConfirmationRequest, GroupMessage, Task, WorkOrder } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle } from '../data';
 import { useScheduling } from '../data';
@@ -102,6 +102,7 @@ export default function GroupRoom() {
   const { project } = bundle.data;
   const messages = chat.data.messages;
   const pendingById = new Map(chat.data.confirmations.map((item) => [item.id, item]));
+  const workOrderById = new Map(chat.data.workOrders.map((item) => [item.id, item]));
   const taskById = new Map(allTasks.map((task) => [task.id, task]));
   const agentById = new Map(agents.map((agent) => [agent.id, agent]));
   const hasMention = activeAgents.some((agent) => draft.includes(`@${agent.name}`));
@@ -147,6 +148,20 @@ export default function GroupRoom() {
     }
   }
 
+  async function confirmDelivery(orderId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api('POST', `/api/work-orders/${orderId}/accept`, {});
+      await refresh();
+      toast('最终交付已确认验收。', 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function insertMention(agent: Agent) {
     setDraft((current) => current.replace(/@([^\s@]*)$/, '') + `@${agent.name} `);
     setReplyId(null);
@@ -164,6 +179,10 @@ export default function GroupRoom() {
   }
 
   function MessageBody({ message }: { message: GroupMessage }) {
+    if (message.kind === 'delivery') {
+      const order = message.workOrderId ? workOrderById.get(message.workOrderId) : null;
+      if (order) return <WorkOrderDeliveryCard order={order} message={message} />;
+    }
     if (message.kind === 'confirmation') {
       const confirmation = message.confirmationId ? pendingById.get(message.confirmationId) : null;
       if (!confirmation) return null;
@@ -228,6 +247,43 @@ export default function GroupRoom() {
           <p className="group-confirmation-answer">你的回答：{confirmation.answer}</p>
         )}
         {confirmation.taskId ? <Link to={`/tasks/${confirmation.taskId}`} className="text-link group-confirmation-task">相关任务 {taskById.get(confirmation.taskId)?.code ?? ''} →</Link> : null}
+      </div>
+    );
+  }
+
+  function WorkOrderDeliveryCard({ order, message }: { order: WorkOrder; message: GroupMessage }) {
+    const orderTasks = allTasks.filter((task) => task.workOrderId === order.id);
+    const lead = order.leadAgentId ? agentById.get(order.leadAgentId) : null;
+    const leadRole = lead ? roleForAgent(lead, roles) : null;
+    return (
+      <div className={`group-workorder-card ${order.status === 'accepted' ? 'is-accepted' : 'is-delivered'}`}>
+        <div className="group-message-meta">
+          {lead && leadRole ? <AnimalPortrait species={leadRole.species} size={28} decorative /> : null}
+          <strong>{order.leadAgentName}</strong>
+          <span>{leadRole?.title ?? '协调者'} · 群委托最终交付</span>
+          <time dateTime={message.createdAt}>{timeAgo(message.createdAt)}</time>
+        </div>
+        <div className="group-workorder-kicker">FINAL DELIVERY · 群委托最终交付</div>
+        <h3>{order.title}</h3>
+        {order.summary ? <p className="group-workorder-summary">{order.summary}</p> : null}
+        <p className="group-workorder-body">{message.body}</p>
+        <div className="group-workorder-tasks">
+          {orderTasks.map((task) => (
+            <Link key={task.id} to={`/tasks/${task.id}`} className="group-workorder-task">
+              <span>{task.code}</span>{task.title}
+            </Link>
+          ))}
+        </div>
+        {order.status === 'delivered' ? (
+          <div className="group-workorder-actions">
+            <span>子任务都已验收，等你确认这次群委托的最终交付。</span>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmDelivery(order.id)}>
+              {busy ? <LoaderCircle size={14} className="spin" /> : null} 确认最终交付
+            </button>
+          </div>
+        ) : (
+          <div className="group-workorder-done">已确认验收{order.acceptedAt ? ` · ${timeAgo(order.acceptedAt)}` : ''}</div>
+        )}
       </div>
     );
   }
