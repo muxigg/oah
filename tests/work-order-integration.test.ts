@@ -52,7 +52,8 @@ test('群委托子任务合入集成分支，最终验收才合入 main', async 
   );
   db.prepare('INSERT INTO agents (id, project_id, role_id, name, runtime, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('agent-goose', 'project-order-git', 'goose', '大雁', 'demo', stamp);
   db.prepare('INSERT INTO agents (id, project_id, role_id, name, runtime, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('agent-beaver', 'project-order-git', 'beaver', '阿堤', 'demo', stamp);
-  const manager = new RunManager(db, dataDir, () => {});
+  const reviewRequests: string[] = [];
+  const manager = new RunManager(db, dataDir, () => {}, (taskId) => reviewRequests.push(taskId));
   const previousDelay = process.env.OAH_DEMO_DELAY_MS;
   process.env.OAH_DEMO_DELAY_MS = '5';
   try {
@@ -69,6 +70,7 @@ test('群委托子任务合入集成分支，最终验收才合入 main', async 
     assert.equal(tasks.length, 2);
     manager.startTask(tasks[0].id, 'dispatch');
     await until(() => getTask(db, tasks[0].id)?.status === 'awaiting_review');
+    assert.deepEqual(reviewRequests, [tasks[0].id], 'awaiting review should queue a coordinator review');
     const firstStarted = getTask(db, tasks[0].id)!;
     assert.ok(firstStarted.baseBranch?.startsWith('oah/integration-'), 'subtask should branch from the order integration branch');
     manager.approveTask(tasks[0].id, { reviewedBy: 'coordinator' });
@@ -85,6 +87,7 @@ test('群委托子任务合入集成分支，最终验收才合入 main', async 
 
     manager.startTask(tasks[1].id, 'dispatch');
     await until(() => getTask(db, tasks[1].id)?.status === 'awaiting_review');
+    assert.deepEqual(reviewRequests, [tasks[0].id, tasks[1].id]);
     const secondStarted = getTask(db, tasks[1].id)!;
     assert.equal(secondStarted.baseSha, firstDone.mergeCommit, 'next subtask should start from the latest integration head');
     manager.approveTask(tasks[1].id);

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getAgent, getProject, getRole, openDatabase, nowIso } from '../server/db';
+import { getAgent, getProject, getRole, getTask, openDatabase, nowIso } from '../server/db';
 import { seedBuiltinRoles } from '../server/seed';
 import { postKeeperMessage, listGroupChat, createConfirmationRequest } from '../server/groupChat';
 import { CoordinatorChat } from '../server/groupChatRunner';
-import { buildGroupChatPrompt } from '../server/prompt';
-import { createPlanDraft, listPlanDrafts } from '../server/planDrafts';
+import { buildGroupChatPrompt, buildWorkOrderReviewPrompt } from '../server/prompt';
+import { approvePlanDraft, createPlanDraft, listPlanDrafts } from '../server/planDrafts';
 import { listActiveAgents, listTaskSummaries } from '../server/db';
+import { listWorkOrders } from '../server/workOrders';
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-coordinator-chat-'));
@@ -87,6 +88,70 @@ test('大雁群聊 prompt 会带入最近消息、当前任务、计划草案与
     assert.match(prompt, /发布前检查计划/);
     assert.match(prompt, /propose-plan/);
     assert.match(prompt, /只输出一条要发到群里的回复正文/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('群委托子任务待验收时自动排队内审；尚未通过时保留待验收并在群里说明', async () => {
+  const { dir, db } = fixture();
+  try {
+    const draft = createPlanDraft(db, 'project-chat-run', 'agent-goose', {
+      title: '自动内审测试',
+      tasks: [{ title: '待内审的改动', assignee: '阿堤', acceptance: '必须写明验证结果' }],
+    });
+    const approved = approvePlanDraft(db, draft.id);
+    const orderId = approved.workOrderId!;
+    const task = listTaskSummaries(db, 'project-chat-run').find((item) => item.workOrderId === orderId)!;
+    db.prepare("UPDATE tasks SET status = 'awaiting_review', updated_at = ? WHERE id = ?").run(nowIso(), task.id);
+    const chat = new CoordinatorChat(db, dir, () => {});
+    const reviewTurn = chat.enqueueWorkOrderReview(task.id);
+    assert.ok(reviewTurn);
+    assert.equal(chat.enqueueWorkOrderReview(task.id), null, 'the same task should not be queued twice');
+    await until(() => !chat.isReplying('project-chat-run'));
+    const turn = db.prepare('SELECT * FROM chat_turns WHERE id = ?').get(reviewTurn) as any;
+    assert.equal(turn.kind, 'review');
+    assert.equal(turn.task_id, task.id);
+    assert.equal(turn.work_order_id, orderId);
+    assert.equal(turn.status, 'succeeded');
+    assert.equal(getTask(db, task.id)?.status, 'awaiting_review', 'demo review does not call accept-task, so task stays awaiting review');
+    const message = listGroupChat(db, 'project-chat-run').messages.find((item) => item.authorAgentId === 'agent-goose' && item.kind === 'text');
+    assert.ok(message);
+    assert.match(message?.body ?? '', /大雁还没有内审通过/);
+    assert.match(message?.body ?? '', /彩排交付完成/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('内审 prompt 会列出验收标准、交付摘要、差异和谨慎通过规则', () => {
+  const { dir, db } = fixture();
+  try {
+    const draft = createPlanDraft(db, 'project-chat-run', 'agent-goose', {
+      title: '提示词测试',
+      tasks: [{ title: '检查接口', assignee: '阿堤', acceptance: '必须说明测试结果' }],
+    });
+    const approved = approvePlanDraft(db, draft.id);
+    const order = listWorkOrders(db, 'project-chat-run').find((item) => item.id === approved.workOrderId)!;
+    const task = listTaskSummaries(db, 'project-chat-run').find((item) => item.workOrderId === order.id)!;
+    const prompt = buildWorkOrderReviewPrompt({
+      project: getProject(db, 'project-chat-run')!,
+      agent: getAgent(db, 'agent-goose')!,
+      role: getRole(db, 'goose')!,
+      workOrder: order,
+      reviewTask: { ...task, acceptance: '必须说明测试结果', latestRun: { ...({} as any), summary: '已经验证全部接口。' } as any },
+      tasks: [task],
+      agents: listActiveAgents(db, 'project-chat-run'),
+      diff: { exists: false, hasChanges: false, files: [], diff: '', additions: 0, deletions: 0, truncated: false, error: null, ahead: 0 },
+    });
+    assert.match(prompt, /群委托内审/);
+    assert.match(prompt, /必须说明测试结果/);
+    assert.match(prompt, /已经验证全部接口/);
+    assert.match(prompt, new RegExp(`accept-task ${task.code}`));
+    assert.match(prompt, /如果未达标或证据不足：不要调用 accept-task/);
+    assert.match(prompt, /主分支仍由护林人在最终交付时验收/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

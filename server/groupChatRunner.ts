@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { Agent, Project, Role, Run, Task } from '../shared/types';
-import { getAgent, getProject, getRole, listActiveAgents, listTaskSummaries, nowIso, type DB } from './db';
+import type { Agent, Run, Task, TaskSummary, WorkOrder } from '../shared/types';
+import { getAgent, getProject, getRole, getTask, listActiveAgents, listTaskSummaries, nowIso, type DB } from './db';
 import { listGroupChat } from './groupChat';
 import { listPlanDrafts } from './planDrafts';
-import { listWorkOrders } from './workOrders';
-import { buildGroupChatPrompt } from './prompt';
+import { getWorkOrder, listWorkOrders } from './workOrders';
+import { buildGroupChatPrompt, buildWorkOrderReviewPrompt } from './prompt';
 import { port, runTimeoutMs } from './config';
 import { startAgentRun, type AgentRunOutcome } from './runtimes';
 import type { AgentToolContext } from './runner';
+import { getTaskDiff } from './git';
 
 type Publish = (event: string, payload: Record<string, unknown>) => void;
 
@@ -19,6 +20,9 @@ interface ChatTurnRow {
   trigger_message_id: string | null;
   agent_id: string | null;
   status: string;
+  kind: string;
+  task_id: string | null;
+  work_order_id: string | null;
   created_at: string;
 }
 
@@ -42,7 +46,7 @@ export class CoordinatorChat {
   private recoverInterrupted(): void {
     this.db
       .prepare("UPDATE chat_turns SET status = 'failed', error = ?, ended_at = ? WHERE status IN ('queued','running')")
-      .run('工作台重启，这次群聊回复被中断了。', nowIso());
+      .run('工作台重启，这次群聊回复或内审被中断了。', nowIso());
   }
 
   resolveAgentToken(token: string): AgentToolContext | null {
@@ -69,6 +73,30 @@ export class CoordinatorChat {
     return id;
   }
 
+  /** Queue an internal review turn when a work-order subtask reaches awaiting_review. */
+  enqueueWorkOrderReview(taskId: string, now = new Date()): string | null {
+    const task = getTask(this.db, taskId);
+    if (!task?.workOrderId || task.archivedAt || task.status !== 'awaiting_review') return null;
+    const order = getWorkOrder(this.db, task.workOrderId);
+    if (!order || order.status !== 'active') return null;
+    const existing = this.db
+      .prepare("SELECT 1 AS present FROM chat_turns WHERE task_id = ? AND kind = 'review' AND status IN ('queued','running') LIMIT 1")
+      .get(task.id);
+    if (existing) return null;
+    let coordinator = order.leadAgentId ? getAgent(this.db, order.leadAgentId) : null;
+    if (!coordinator || coordinator.retiredAt || getRole(this.db, coordinator.roleId)?.species !== 'goose') {
+      coordinator = this.findCoordinator(order.projectId);
+    }
+    if (!coordinator) return null;
+    const id = randomUUID();
+    this.db.prepare(
+      `INSERT INTO chat_turns (id, project_id, agent_id, status, kind, task_id, work_order_id, created_at)
+       VALUES (?, ?, ?, 'queued', 'review', ?, ?, ?)`,
+    ).run(id, order.projectId, coordinator.id, task.id, order.id, now.toISOString());
+    this.pump(order.projectId);
+    return id;
+  }
+
   private findCoordinator(projectId: string): Agent | null {
     for (const agent of listActiveAgents(this.db, projectId)) {
       const role = getRole(this.db, agent.roleId);
@@ -89,6 +117,9 @@ export class CoordinatorChat {
 
   private async runTurn(turn: ChatTurnRow): Promise<void> {
     const startedMs = Date.now();
+    const kind = turn.kind === 'review' ? 'review' : 'chat';
+    let reviewTask: TaskSummary | null = null;
+    let reviewOrder: WorkOrder | null = null;
     let token: string | null = null;
     let timedOut = false;
     let outcome: AgentRunOutcome | null = null;
@@ -97,28 +128,50 @@ export class CoordinatorChat {
       const agent = turn.agent_id ? getAgent(this.db, turn.agent_id) : null;
       const project = getProject(this.db, turn.project_id);
       const role = agent ? getRole(this.db, agent.roleId) : null;
-      if (!agent || !project || !role || agent.retiredAt) throw new Error('协调者已经不在岗，无法回复群聊。');
+      if (!agent || !project || !role || agent.retiredAt) throw new Error(kind === 'review' ? '协调者已经不在岗，无法内审。' : '协调者已经不在岗，无法回复群聊。');
 
-      const report = listGroupChat(this.db, project.id);
-      const prompt = buildGroupChatPrompt({
-        project,
-        agent,
-        role,
-        messages: report.messages,
-        agents: listActiveAgents(this.db, project.id),
-        tasks: listTaskSummaries(this.db, project.id),
-        pendingDrafts: listPlanDrafts(this.db, project.id).filter((draft) => draft.status === 'pending'),
-        workOrders: listWorkOrders(this.db, project.id),
-      });
+      const allAgents = listActiveAgents(this.db, project.id);
+      const allTasks = listTaskSummaries(this.db, project.id);
+      let prompt: string;
+      if (kind === 'review') {
+        reviewTask = turn.task_id ? allTasks.find((task) => task.id === turn.task_id) ?? null : null;
+        reviewOrder = turn.work_order_id ? getWorkOrder(this.db, turn.work_order_id) : null;
+        if (!reviewTask || reviewTask.status !== 'awaiting_review' || !reviewOrder || reviewOrder.status !== 'active') {
+          this.db.prepare("UPDATE chat_turns SET status = 'skipped', error = ?, ended_at = ? WHERE id = ?").run('任务已经不在待内审状态。', nowIso(), turn.id);
+          return;
+        }
+        prompt = buildWorkOrderReviewPrompt({
+          project,
+          agent,
+          role,
+          workOrder: reviewOrder,
+          reviewTask,
+          tasks: allTasks,
+          agents: allAgents,
+          diff: getTaskDiff(reviewTask, 12000),
+        });
+      } else {
+        const report = listGroupChat(this.db, project.id);
+        prompt = buildGroupChatPrompt({
+          project,
+          agent,
+          role,
+          messages: report.messages,
+          agents: allAgents,
+          tasks: allTasks,
+          pendingDrafts: listPlanDrafts(this.db, project.id).filter((draft) => draft.status === 'pending'),
+          workOrders: listWorkOrders(this.db, project.id),
+        });
+      }
       const stamp = nowIso();
       const chatDir = path.join(this.dataDir, 'group-chat', project.id);
       fs.mkdirSync(chatDir, { recursive: true });
       const task: Task = {
         id: `chat:${turn.id}`,
         projectId: project.id,
-        code: 'CHAT',
-        title: '群聊回复',
-        brief: '根据群聊上下文回复护林人。',
+        code: kind === 'review' ? 'REVIEW' : 'CHAT',
+        title: kind === 'review' && reviewTask ? `内审 ${reviewTask.code} · ${reviewTask.title}` : '群聊回复',
+        brief: kind === 'review' && reviewTask ? `内审 ${reviewTask.code}「${reviewTask.title}」。` : '根据群聊上下文回复护林人。',
         acceptance: '',
         acceptanceChecks: [],
         assigneeAgentId: agent.id,
@@ -196,7 +249,7 @@ export class CoordinatorChat {
       const raced = await Promise.race([handle.promise, timed]);
       if (timer) clearTimeout(timer);
       if (raced === 'timeout') {
-        outcome = { status: 'cancelled', exitCode: null, summary: '', error: `群聊回复超过 ${Math.round(deadline / 1000)} 秒，已自动停止。` };
+        outcome = { status: 'cancelled', exitCode: null, summary: '', error: `${kind === 'review' ? '内审' : '群聊回复'}超过 ${Math.round(deadline / 1000)} 秒，已自动停止。` };
       } else {
         outcome = raced;
       }
@@ -204,7 +257,39 @@ export class CoordinatorChat {
       const reply = (outcome.summary || '').trim().slice(0, 16000);
       const endedAt = nowIso();
       const durationMs = outcome.durationMs ?? Math.max(0, Date.now() - startedMs);
-      if (outcome.status === 'succeeded' && reply) {
+      if (kind === 'review') {
+        const currentTask = turn.task_id ? getTask(this.db, turn.task_id) : null;
+        const accepted = Boolean(currentTask && currentTask.status === 'done');
+        if (accepted) {
+          // accept-task already posted the internal-review result message.
+          this.db.prepare(
+            `UPDATE chat_turns SET status = 'succeeded', error = '', ended_at = ?, duration_ms = ?,
+               input_tokens = ?, output_tokens = ?, cost_usd = ? WHERE id = ?`,
+          ).run(endedAt, durationMs, outcome.inputTokens ?? null, outcome.outputTokens ?? null, outcome.costUsd ?? null, turn.id);
+        } else if (outcome.status === 'succeeded' && reply) {
+          const replyMessageId = randomUUID();
+          this.db.prepare(
+            `INSERT INTO group_messages (id, project_id, author_type, author_agent_id, kind, body, mentions, work_order_id, created_at)
+             VALUES (?, ?, 'agent', ?, 'text', ?, '[]', ?, ?)`,
+          ).run(replyMessageId, project.id, agent.id, `大雁还没有内审通过 ${reviewTask?.code ?? ''}「${reviewTask?.title ?? ''}」：\n${reply}`, turn.work_order_id, endedAt);
+          this.db.prepare(
+            `UPDATE chat_turns SET status = 'succeeded', reply_message_id = ?, error = '', ended_at = ?, duration_ms = ?,
+               input_tokens = ?, output_tokens = ?, cost_usd = ? WHERE id = ?`,
+          ).run(replyMessageId, endedAt, durationMs, outcome.inputTokens ?? null, outcome.outputTokens ?? null, outcome.costUsd ?? null, turn.id);
+        } else {
+          const message = timedOut
+            ? `大雁内审 ${reviewTask?.code ?? ''} 超时了，任务仍在待验收。`
+            : `大雁内审 ${reviewTask?.code ?? ''} 没有完成：${(outcome.error || '运行没有返回文字回复').replace(/\s+/g, ' ').slice(0, 240)}`;
+          this.db.prepare(
+            `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, created_at)
+             VALUES (?, ?, 'system', 'system', ?, '[]', ?)`,
+          ).run(randomUUID(), project.id, message, endedAt);
+          this.db.prepare(
+            `UPDATE chat_turns SET status = 'failed', error = ?, ended_at = ?, duration_ms = ?,
+               input_tokens = ?, output_tokens = ?, cost_usd = ? WHERE id = ?`,
+          ).run((outcome.error || (timedOut ? 'timeout' : 'empty review reply')).slice(0, 4000), endedAt, durationMs, outcome.inputTokens ?? null, outcome.outputTokens ?? null, outcome.costUsd ?? null, turn.id);
+        }
+      } else if (outcome.status === 'succeeded' && reply) {
         const replyMessageId = randomUUID();
         this.db.prepare(
           `INSERT INTO group_messages (id, project_id, author_type, author_agent_id, kind, body, mentions, created_at)
@@ -234,7 +319,7 @@ export class CoordinatorChat {
         this.db.prepare(
           `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, created_at)
            VALUES (?, ?, 'system', 'system', ?, '[]', ?)`,
-        ).run(randomUUID(), turn.project_id, `大雁这次没能回复群聊：${message.slice(0, 240)}`, nowIso());
+        ).run(randomUUID(), turn.project_id, `${kind === 'review' ? '大雁这次没能完成内审' : '大雁这次没能回复群聊'}：${message.slice(0, 240)}`, nowIso());
       } catch {
         /* never let a failed audit write strand the active map */
       }

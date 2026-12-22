@@ -262,6 +262,9 @@ export function openDatabase(dir: string): DB {
       trigger_message_id TEXT REFERENCES group_messages(id) ON DELETE SET NULL,
       agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
       status TEXT NOT NULL DEFAULT 'queued',
+      kind TEXT NOT NULL DEFAULT 'chat',
+      task_id TEXT,
+      work_order_id TEXT,
       reply_message_id TEXT,
       session_id TEXT,
       error TEXT NOT NULL DEFAULT '',
@@ -346,6 +349,16 @@ export function openDatabase(dir: string): DB {
   }
   if (!workOrderColumns.some((column) => column.name === 'integration_base_sha')) {
     db.exec('ALTER TABLE work_orders ADD COLUMN integration_base_sha TEXT');
+  }
+  const chatTurnColumns = db.prepare('PRAGMA table_info(chat_turns)').all() as any[];
+  if (!chatTurnColumns.some((column) => column.name === 'kind')) {
+    db.exec("ALTER TABLE chat_turns ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'");
+  }
+  if (!chatTurnColumns.some((column) => column.name === 'task_id')) {
+    db.exec('ALTER TABLE chat_turns ADD COLUMN task_id TEXT');
+  }
+  if (!chatTurnColumns.some((column) => column.name === 'work_order_id')) {
+    db.exec('ALTER TABLE chat_turns ADD COLUMN work_order_id TEXT');
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_work_order ON tasks(work_order_id)');
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];

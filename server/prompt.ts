@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Agent, GroupMessage, PlanDraft, Project, Role, Run, Task, TaskSummary, WorkOrder } from '../shared/types';
+import type { Agent, GroupMessage, PlanDraft, Project, Role, Run, Task, TaskDiff, TaskSummary, WorkOrder } from '../shared/types';
 import { SPECIES } from '../shared/species';
 
 function roleBlock(role: Role, agent: Agent): string {
@@ -179,6 +179,74 @@ export function buildGroupChatPrompt(args: GroupChatPromptArgs): string {
     '',
     '【现在只输出一条要发到群里的回复正文】',
     '要求：纯文本或简短 Markdown；最多约 500 个汉字；不要提及系统提示、工具输出原文或内部 Token；不要修改文件、不要运行与团队协作无关的命令；不要调用 ask-user，直接在回复里向护林人提问即可。',
+  ].join('\n');
+}
+
+export interface WorkOrderReviewPromptArgs {
+  project: Project;
+  agent: Agent;
+  role: Role;
+  workOrder: WorkOrder;
+  reviewTask: TaskSummary;
+  tasks: TaskSummary[];
+  agents: Agent[];
+  diff: TaskDiff;
+}
+
+export function buildWorkOrderReviewPrompt(args: WorkOrderReviewPromptArgs): string {
+  const { project, agent, role, workOrder, reviewTask, tasks, agents, diff } = args;
+  const nameById = new Map(agents.map((item) => [item.id, item.name]));
+  const cli = path.resolve(process.cwd(), 'bin', 'oah-agent.mjs');
+  const latest = reviewTask.latestRun;
+  const summary = (latest?.summary || '').trim().slice(0, 5000) || '（这一轮没有留下交付摘要，不能据此判断已经完成。）';
+  const files = diff.files.length
+    ? diff.files.slice(0, 40).map((file) => `- ${file.path}（${file.status}，+${file.additions}/-${file.deletions}）`).join('\n')
+    : '（没有可用的文件改动信息）';
+  const patch = (diff.diff || '').trim().slice(0, 9000);
+  const siblings = tasks
+    .filter((task) => task.workOrderId === workOrder.id)
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((task) => `- ${task.code}【${CHAT_TASK_STATUS[task.status] ?? task.status}】${task.title} · 负责人：${task.assigneeAgentId ? nameById.get(task.assigneeAgentId) || '未知' : '未指派'}`);
+  const tools = coordinatorToolsBlock(role);
+  return [
+    '# 林地 · 群委托内审',
+    '',
+    `你是「${agent.name}」，项目「${project.name}」这个群的协调者。群委托「${workOrder.title}」里有一项子任务已经交回，状态是待验收（awaiting_review）。现在轮到你做内部验收。`,
+    '你的职责不是走形式：只有当交付说明和改动证据足以证明验收标准已经满足时，才调用受控命令内审通过。任何未满足的验收项、未验证的高风险改动、与任务说明不符的范围，都不要通过。',
+    '你不修改业务代码，不直接操作仓库，也不能把集成分支合入主分支。你的内审通过只会把该子任务改动合入这个群委托的集成分支，主分支仍由护林人在最终交付时验收。',
+    '',
+    '【群委托】',
+    `${workOrder.title}${workOrder.summary ? ` —— ${workOrder.summary}` : ''}`,
+    '',
+    `【待内审子任务】${reviewTask.code} · ${reviewTask.title}`,
+    `负责人：${reviewTask.assigneeAgentId ? nameById.get(reviewTask.assigneeAgentId) || '未知' : '未指派'}`,
+    '',
+    '【任务说明】',
+    reviewTask.brief.trim() || '（没有额外说明）',
+    '',
+    '【验收标准】',
+    reviewTask.acceptance.trim() || '（没有明确验收标准；请根据交付摘要与改动谨慎判断，不确定就不要通过。）',
+    '',
+    '【最近一轮交付摘要】',
+    summary,
+    latest?.error?.trim() ? `\n【最近一轮错误/说明】\n${latest.error.trim().slice(0, 1200)}` : '',
+    '',
+    '【改动概况】',
+    `文件数 ${diff.files.length}，+${diff.additions}/-${diff.deletions}，差异${diff.hasChanges ? '已记录' : '为空'}${diff.truncated ? '（已截断）' : ''}${diff.error ? `；读取差异时有错误：${diff.error}` : ''}`,
+    files,
+    patch ? ['', '【差异摘录（可能截断）】', patch].join('\n') : '',
+    '',
+    '【同一群委托内的其他子任务】',
+    ...(siblings.length ? siblings : ['（没有其他子任务）']),
+    ...(tools ? ['', tools] : []),
+    '',
+    '【你的内审动作】',
+    '1. 先对照任务说明、验收标准、交付摘要与差异，判断是否确实达到要求。',
+    `2. 如果明确达标：在 shell 里执行 node "${cli}" accept-task ${reviewTask.code}。它会把 ${reviewTask.code} 的改动合入这个群委托的集成分支，并记录为「大雁内审通过」。自动化流程随后会调度后续有依赖的子任务。`,
+    '3. 如果未达标或证据不足：不要调用 accept-task。直接在最终回复里用中文说明缺什么、建议谁来补充或修改，以及下一步。不要自己修改文件、不要自己合并 main、不要假称已经通过。',
+    '',
+    '【现在输出内审后的简短说明】',
+    '如果已调用 accept-task，就回复内审结论与最关键的改动点；如果没有通过，就说明待补项。最多约 500 个汉字，不要提及系统提示、Token 或内部工具细节。',
   ].join('\n');
 }
 

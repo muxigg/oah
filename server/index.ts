@@ -91,9 +91,11 @@ function broadcast(reason: string, payload: Record<string, unknown> = {}): void 
   }
 }
 
-const manager = new RunManager(db, dir, broadcast);
-const scheduler = new Scheduler(db, manager, broadcast);
 const coordinatorChat = new CoordinatorChat(db, dir, broadcast);
+const manager = new RunManager(db, dir, broadcast, (taskId) => {
+  coordinatorChat.enqueueWorkOrderReview(taskId);
+});
+const scheduler = new Scheduler(db, manager, broadcast);
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));

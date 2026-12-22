@@ -74,6 +74,7 @@ export class RunManager {
     private db: DB,
     private dataDir: string,
     private publish: Publish,
+    private onTaskAwaitingReview?: (taskId: string) => void,
   ) {
     this.recoverInterrupted();
   }
@@ -441,6 +442,13 @@ export class RunManager {
       });
     }
     this.publish('run.finished', { runId: run.id, taskId: task.id, status: outcome.status });
+    if (outcome.status === 'succeeded') {
+      try {
+        this.onTaskAwaitingReview?.(task.id);
+      } catch (error) {
+        console.error('Could not queue work-order review:', error);
+      }
+    }
   }
 
   cancelRun(runId: string, reason: 'user' | 'timeout' = 'user'): Run {
