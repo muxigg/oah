@@ -293,7 +293,7 @@ function ModelField({
 
 /* ---------------------------------- hire ----------------------------------- */
 
-function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: string; initialRuntimeId?: RuntimeId }) {
+function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initialRoleId?: string; initialRuntimeId?: RuntimeId; invite?: boolean }) {
   const bootstrap = useBootstrap();
   const { currentProjectId, closeDialog, toast } = useUi();
   const queryClient = useQueryClient();
@@ -365,14 +365,14 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
       });
       await queryClient.invalidateQueries();
       closeDialog();
-      toast(`${species?.callName} · ${agent.name} 加入了林地。`);
-      navigate(`/colleagues/${agent.id}`);
+      toast(invite ? `已邀请 ${species?.callName} · ${agent.name} 加入群聊。` : `${species?.callName} · ${agent.name} 加入了林地。`);
+      navigate(invite ? '/group' : `/colleagues/${agent.id}`);
     });
   }
 
   if (!bootstrap.data || !role || !species) {
     return (
-      <Modal title="招募一位新同事" onClose={closeDialog} width="lg">
+      <Modal title={invite ? '邀请新成员进群' : '招募一位新同事'} onClose={closeDialog} width="lg">
         <p className="modal-loading">正在翻岗位图鉴…</p>
       </Modal>
     );
@@ -380,9 +380,11 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
 
   return (
     <Modal
-      title="招募一位同事"
-      eyebrow="A NEW COLLEAGUE"
-      description="先选一种天性，再决定它以怎样的方式工作。名字和工牌以后都能再改。"
+      title={invite ? '邀请新成员进群' : '招募一位同事'}
+      eyebrow={invite ? 'INVITE TO GROUP' : 'A NEW COLLEAGUE'}
+      description={invite
+        ? `邀请一位新成员加入「${project?.name || '这个群'}」，和大家一起协作。先选一种天性，再决定它以怎样的方式工作；名字和工牌以后都能再改。`
+        : '先选一种天性，再决定它以怎样的方式工作。名字和工牌以后都能再改。'}
       onClose={closeDialog}
       width="lg"
       accent={species.accent}
@@ -428,7 +430,7 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
 
         <div className="form-two-col">
           <label className="field">
-            <span className="field-label">给它起个名字</span>
+            <span className="field-label">{invite ? '它在群里叫什么' : '给它起个名字'}</span>
             <input
               className="field-input"
               value={name}
@@ -458,13 +460,13 @@ function HireDialog({ initialRoleId, initialRuntimeId }: { initialRoleId?: strin
         <FormError message={error} />
         <div className="modal-actions modal-actions-split">
           <span className="modal-actions-note">
-            <Sparkles size={14} /> 加入后会进入 <strong>{project?.name || '当前栖息地'}</strong>，你可以马上给它安排一件事。
+            <Sparkles size={14} /> {invite ? '加入后会出现在群成员里，你可以直接用 @ 找它。' : <>加入后会进入 <strong>{project?.name || '当前栖息地'}</strong>，你可以马上给它安排一件事。</>}
           </span>
           <div className="modal-actions-buttons">
             <button type="button" className="btn btn-quiet" onClick={closeDialog}>下次再说</button>
             <button type="submit" className="btn btn-primary" disabled={pending || !project}>
               {pending ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-              欢迎加入林地
+              {invite ? '邀请进群' : '欢迎加入林地'}
             </button>
           </div>
         </div>
@@ -1235,7 +1237,7 @@ export function DialogHost() {
     case 'add-project':
       return <AddProjectDialog key="add-project" />;
     case 'hire':
-      return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} />;
+      return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}-${dialog.invite ? 'invite' : 'hire'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} invite={dialog.invite} />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':

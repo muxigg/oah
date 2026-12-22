@@ -4,7 +4,7 @@ import type { RuntimeId } from '../shared/types';
 export type DialogState =
   | { type: 'new-task'; assigneeId?: string }
   | { type: 'edit-task'; taskId: string }
-  | { type: 'hire'; roleId?: string; runtimeId?: RuntimeId }
+  | { type: 'hire'; roleId?: string; runtimeId?: RuntimeId; invite?: boolean }
   | { type: 'add-project' }
   | { type: 'edit-role'; roleId: string }
   | { type: 'new-role' }

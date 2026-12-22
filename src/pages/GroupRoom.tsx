@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AtSign, LoaderCircle, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, AtSign, ClipboardPlus, LoaderCircle, Send, Sparkles, UserPlus, X } from 'lucide-react';
 import type { Agent, ConfirmationRequest, GroupMessage, Task, WorkOrder } from '../../shared/types';
 import { api, errorMessage } from '../api';
-import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle } from '../data';
-import { useScheduling } from '../data';
+import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle, useScheduling, useUsageReport } from '../data';
 import { useUi } from '../ui-context';
 import { roleForAgent } from '../lib/agents';
-import { timeAgo } from '../lib/format';
+import { formatCost, formatDate, timeAgo } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { FieldStamp } from '../components/FieldStamp';
 import { GroupTabs } from '../components/GroupTabs';
@@ -28,6 +27,23 @@ interface SendMessageResult {
   confirmation?: ConfirmationRequest;
 }
 
+function chatDayLabel(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return '今天';
+  if (date.toDateString() === yesterday.toDateString()) return '昨天';
+  return formatDate(iso);
+}
+
+function compactTokens(value: number | null | undefined): string {
+  const count = value ?? 0;
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}m`;
+  if (count >= 1000) return `${(count / 1000).toFixed(count >= 100_000 ? 0 : 1)}k`;
+  return String(count);
+}
+
 export default function GroupRoom() {
   useDocumentTitle('群聊');
   const bootstrap = useBootstrap();
@@ -35,6 +51,7 @@ export default function GroupRoom() {
   const bundle = useProjectBundle(currentProjectId);
   const chat = useGroupChat(currentProjectId);
   const scheduling = useScheduling(currentProjectId);
+  const usage = useUsageReport(currentProjectId);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
   const [replyId, setReplyId] = useState<string | null>(null);
@@ -52,6 +69,20 @@ export default function GroupRoom() {
   const pendingPlans = (scheduling.data?.planDrafts ?? []).filter((draft) => draft.status === 'pending');
   const awaitingTasks = (bundle.data?.tasks ?? []).filter((task) => task.status === 'awaiting_review');
   const allTasks = [...(bundle.data?.tasks ?? []), ...(bundle.data?.archivedTasks ?? [])];
+  const liveTasks = bundle.data?.tasks ?? [];
+  const taskCounts = {
+    todo: liveTasks.filter((task) => task.status === 'todo').length,
+    in_progress: liveTasks.filter((task) => task.status === 'in_progress').length,
+    awaiting_review: liveTasks.filter((task) => task.status === 'awaiting_review').length,
+    done: liveTasks.filter((task) => task.status === 'done').length,
+  };
+  const focusTasks = liveTasks
+    .filter((task) => task.status === 'in_progress' || task.status === 'todo')
+    .sort((a, b) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || a.code.localeCompare(b.code))
+    .slice(0, 3);
+  const activeOrders = (chat.data?.workOrders ?? []).filter((order) => order.status === 'active');
+  const pendingActionCount = pending.length + pendingPlans.length + awaitingTasks.length;
+  const thisMonth = usage.data?.thisMonth;
 
   useEffect(() => {
     setReplyId((current) => {
@@ -167,6 +198,16 @@ export default function GroupRoom() {
     setDraft((current) => current.replace(/@([^\s@]*)$/, '') + `@${agent.name} `);
     setReplyId(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+
+  function beginMention() {
+    setDraft((current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}@`);
+    setReplyId(null);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+
+  function inviteMember() {
+    openDialog({ type: 'hire', invite: true });
   }
 
   function startReply(confirmation: ConfirmationRequest) {
@@ -290,47 +331,100 @@ export default function GroupRoom() {
   }
 
   return (
-    <div className="page group-room-page">
+    <div className="page group-room-page group-stage-page">
       <GroupTabs />
-      <header className="group-room-header reveal">
-        <div>
-          <div className="eyebrow">GROUP ROOM · {project.name}</div>
-          <h1 className="page-title">有事先在群里说，<br /><em>让对的人接住。</em></h1>
-          <p className="page-lede">直接说话会交给大雁；输入 @ 选中同事，就是直接派一项任务。有人在等你确认时，直接回复就会回到提问的同事。</p>
+      <header className="group-stage-bar">
+        <div className="group-stage-identity">
+          <div className="group-stage-emblem" aria-hidden="true">
+            {activeAgents.slice(0, 3).map((agent) => {
+              const role = roleForAgent(agent, roles);
+              return role ? <AnimalPortrait key={agent.id} species={role.species} size={42} decorative /> : null;
+            })}
+            {activeAgents.length > 3 ? <span className="group-stage-emblem-more">+{activeAgents.length - 3}</span> : null}
+          </div>
+          <div className="group-stage-title">
+            <div className="group-stage-kicker">GROUP CHAT · {project.isDemo ? '示例群' : '本地项目群'}</div>
+            <h1>{project.name}</h1>
+            <div className="group-stage-meta">
+              <span className="group-meta-dot" aria-hidden="true" />
+              <span>{activeAgents.length} 位成员</span>
+              <span>{coordinator ? `协调者 · ${coordinator.name}` : '还没有协调者'}</span>
+              {taskCounts.in_progress > 0 ? <span>{taskCounts.in_progress} 项进行中</span> : null}
+            </div>
+          </div>
         </div>
-        <div className="group-room-header-actions">
-          <Link to="/tasks" className="btn btn-quiet"><Sparkles size={16} /> 任务板</Link>
-          <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'new-task' })}>发布结构化任务</button>
+        <div className="group-stage-actions">
+          <button type="button" className="btn btn-quiet group-invite-button" onClick={inviteMember}>
+            <UserPlus size={16} /> 邀请新成员
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'new-task' })}>
+            <ClipboardPlus size={17} /> 发布任务
+          </button>
         </div>
       </header>
+
       {!coordinator ? (
         <div className="group-no-coordinator">
-          <span>这个群还没有协调者，群里的普通发言暂时没人接。</span>
-          <Link to="/roles" className="btn btn-quiet">去邀请一位大雁</Link>
+          <span>这个群还没有协调者，普通发言暂时没人接；邀请一位大雁进群，就能开始由它统一协调。</span>
+          <button type="button" className="btn btn-quiet" onClick={inviteMember}>邀请协调者</button>
         </div>
       ) : null}
 
-      <div className="group-room-grid reveal reveal-delay-1">
-        <section className="paper-sheet group-chat-panel" aria-label="群聊消息">
-          <div className="group-chat-top">
+      <div className="group-stage-layout">
+        <section className="group-chat-stage" aria-label="群聊消息">
+          <div className="group-chat-strip">
             <div>
-              <span className="eyebrow">CONVERSATION</span>
-              <h2>群的对话</h2>
+              <div className="eyebrow">CONVERSATION · 群聊</div>
+              <strong>说给群里，大家一起把事做完</strong>
             </div>
-            <span className="group-chat-presence">{activeAgents.length} 位在岗同事{coordinator ? ` · 协调者 ${coordinator.name}` : ''}</span>
+            <span className="group-chat-presence">
+              {messages.length} 条消息 · {chat.data.coordinatorReplying ? `${coordinator?.name ?? '协调者'} 正在读群…` : '实时同步中'}
+            </span>
           </div>
-          <div className="group-message-list" ref={listRef}>
+
+          <div className="group-message-list group-flow" ref={listRef}>
             {messages.length === 0 ? (
-              <div className="group-chat-empty">
-                <FieldStamp size={98} />
-                <p>群里还安静。说点什么，或者输入 <b>@</b> 给一位同事派任务。</p>
+              <div className="group-chat-empty group-chat-empty-rich">
+                <FieldStamp size={106} />
+                <h2>把想做的事，直接说给群里。</h2>
+                <p>
+                  没有 @ 时，<strong>{coordinator?.name ?? '协调者'}</strong> 会读你的消息、提出计划；<br />
+                  输入 <kbd>@</kbd> 选中同事，可以直接派任务。有同事在等你确认时，直接回复就会回到提问的人。
+                </p>
+                <div className="group-prompt-chips">
+                  <button
+                    type="button"
+                    className="group-prompt-chip"
+                    onClick={() => {
+                      setDraft('帮我梳理一下群里现在的进展，并告诉我下一步最该做什么。');
+                      window.setTimeout(() => inputRef.current?.focus(), 0);
+                    }}
+                  >
+                    <Sparkles size={14} /> 梳理当前进展
+                  </button>
+                  <button type="button" className="group-prompt-chip" onClick={() => openDialog({ type: 'new-task' })}>
+                    <ClipboardPlus size={14} /> 发布结构化任务
+                  </button>
+                  <button type="button" className="group-prompt-chip" onClick={inviteMember}>
+                    <UserPlus size={14} /> 邀请新成员
+                  </button>
+                </div>
               </div>
             ) : (
-              messages.map((message) => <MessageBody key={message.id} message={message} />)
+              messages.map((message, index) => {
+                const previous = messages[index - 1];
+                const newDay = !previous || new Date(previous.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+                return (
+                  <Fragment key={message.id}>
+                    {newDay ? <div className="group-day-divider"><span>{chatDayLabel(message.createdAt)}</span></div> : null}
+                    <MessageBody message={message} />
+                  </Fragment>
+                );
+              })
             )}
             {chat.data.coordinatorReplying ? (
               <div className="group-message from-agent group-coordinator-typing" role="status" aria-live="polite">
-                {coordinator && coordinatorRole ? <AnimalPortrait species={coordinatorRole.species} size={32} decorative /> : <span className="group-message-mark">雁</span>}
+                {coordinator && coordinatorRole ? <AnimalPortrait species={coordinatorRole.species} size={36} decorative /> : <span className="group-message-mark">雁</span>}
                 <div className="group-message-copy">
                   <div className="group-message-meta"><strong>{coordinator?.name ?? '协调者'}</strong><span>正在看群消息</span></div>
                   <div className="group-typing-bubble"><i /><i /><i /><span>正在整理回复…</span></div>
@@ -338,23 +432,24 @@ export default function GroupRoom() {
               </div>
             ) : null}
           </div>
-          <form className="group-composer" onSubmit={submit}>
-            {replyTarget ? (
-              <div className="group-reply-context">
-                <span><b>正在回复 {replyTarget.agentName}</b> · {replyTarget.question}</span>
-                <button type="button" aria-label="取消回复这个确认" onClick={() => setReplyId(null)}><X size={13} /></button>
-              </div>
-            ) : null}
-            {mentionQuery !== null && mentionCandidates.length > 0 ? (
-              <div className="group-mention-menu" role="listbox" aria-label="选择要 @ 的同事">
-                {mentionCandidates.map((agent) => (
-                  <button key={agent.id} type="button" role="option" aria-selected={false} onMouseDown={(event) => event.preventDefault()} onClick={() => insertMention(agent)}>
-                    <AtSign size={13} /> {agent.name} <small>{roleForAgent(agent, roles)?.title ?? '同事'}</small>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <div className="group-composer-row">
+
+          <form className="group-composer group-composer-floating" onSubmit={submit}>
+            <div className="group-composer-shell">
+              {replyTarget ? (
+                <div className="group-reply-context">
+                  <span><b>正在回复 {replyTarget.agentName}</b> · {replyTarget.question}</span>
+                  <button type="button" aria-label="取消回复这个确认" onClick={() => setReplyId(null)}><X size={13} /></button>
+                </div>
+              ) : null}
+              {mentionQuery !== null && mentionCandidates.length > 0 ? (
+                <div className="group-mention-menu" role="listbox" aria-label="选择要 @ 的同事">
+                  {mentionCandidates.map((agent) => (
+                    <button key={agent.id} type="button" role="option" aria-selected={false} onMouseDown={(event) => event.preventDefault()} onClick={() => insertMention(agent)}>
+                      <AtSign size={13} /> {agent.name} <small>{roleForAgent(agent, roles)?.title ?? '同事'}</small>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <textarea
                 ref={inputRef}
                 aria-label="群消息"
@@ -364,75 +459,169 @@ export default function GroupRoom() {
                   setDraft(value);
                   if (activeAgents.some((agent) => value.includes(`@${agent.name}`))) setReplyId(null);
                 }}
-                placeholder={replyTarget ? `回复 ${replyTarget.agentName}…` : '说点什么给大雁，或输入 @ 直接派任务给同事…'}
+                placeholder={replyTarget ? `回复 ${replyTarget.agentName}…` : `对群里的 ${activeAgents.length} 位成员说点什么…`}
                 rows={2}
               />
-              <button type="submit" className="btn btn-primary" disabled={busy || !draft.trim()}>
-                {busy ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />} 发送
-              </button>
+              <div className="group-composer-toolbar">
+                <div className="group-composer-tools">
+                  <button type="button" className="group-composer-tool" onClick={beginMention}>
+                    <AtSign size={15} /> 提及同事
+                  </button>
+                  <button type="button" className="group-composer-tool" onClick={() => openDialog({ type: 'new-task' })}>
+                    <ClipboardPlus size={15} /> 发布任务
+                  </button>
+                  <span className="group-composer-hint">
+                    {hasMention
+                      ? '发送后会直接创建并指派任务。'
+                      : replyTarget
+                        ? `直接发送会回复 ${replyTarget.agentName}；输入 @ 可以改发给别人。`
+                        : `没有 @ 时会交给 ${coordinator?.name ?? '协调者'}；@ 同事可以直接派单。`}
+                  </span>
+                </div>
+                <button type="submit" className="btn btn-primary group-send-button" disabled={busy || !draft.trim()}>
+                  {busy ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />} 发送
+                </button>
+              </div>
             </div>
-            <p className="group-composer-hint">
-              {hasMention ? '已 @ 同事：发送后会直接创建并指派任务。' : replyTarget ? `直接发送会回复 ${replyTarget.agentName}；输入 @ 可改发给其他同事。` : '没有 @ 时默认发给大雁；输入 @ 选中同事可直接派任务。'}
-            </p>
           </form>
         </section>
 
-        <aside className="group-room-side">
-          {pendingPlans.length > 0 ? (
-            <section className="paper-sheet group-plan-panel">
-              <div className="eyebrow">PROPOSED PLANS · 待确认计划</div>
-              <h2>大雁递来了计划</h2>
-              {pendingPlans.map((draft) => (
-                <Link key={draft.id} to="/tasks?schedule=1" className="group-plan-item">
-                  <strong>{draft.title}</strong>
-                  <span>{draft.agentName} 提议 · {draft.tasks.length} 项任务 · {draft.schedules.length} 条定时计划</span>
-                  <small>去任务板的自动调度面板确认或调整 →</small>
-                </Link>
-              ))}
-            </section>
-          ) : null}
-          {awaitingTasks.length > 0 ? (
-            <section className="paper-sheet group-delivery-panel">
-              <div className="eyebrow">DELIVERABLES · 待你验收</div>
-              <h2>有交付等你过目</h2>
-              {awaitingTasks.map((task) => (
-                <Link key={task.id} to={`/tasks/${task.id}`} className="group-delivery-item">
-                  <strong>{task.code} · {task.title}</strong>
-                  <span>查看差异、验收清单和交付说明 →</span>
-                </Link>
-              ))}
-              <Link to="/deliveries" className="text-link group-delivery-link">全部交付 →</Link>
-            </section>
-          ) : null}
-          {pending.length > 0 ? (
-            <section className="paper-sheet group-pending-panel">
-              <div className="eyebrow">WAITING FOR YOU · 待你确认</div>
-              <h2>同事在等你回话</h2>
-              {pending.map((confirmation) => (
-                <button key={confirmation.id} type="button" className={`group-pending-item ${replyId === confirmation.id ? 'is-selected' : ''}`} onClick={() => startReply(confirmation)}>
-                  <strong>{confirmation.agentName} 的问号</strong>
-                  <span>{confirmation.question}</span>
-                  <small>直接回复会发给 {confirmation.agentName}</small>
-                </button>
-              ))}
-            </section>
-          ) : null}
-          <section className="paper-sheet group-members-panel">
-            <div className="eyebrow">THE CREW · 群成员</div>
-            <h2>群里的人</h2>
-            <div className="group-member-list">
-              {activeAgents.map((agent) => {
+        <aside className="group-workbench" aria-label="群工作台">
+          <section className="paper-sheet group-rail-card group-rail-crew">
+            <div className="group-rail-head">
+              <div>
+                <div className="eyebrow">THE CREW</div>
+                <h2>群成员</h2>
+              </div>
+              <button type="button" className="group-rail-action" onClick={inviteMember}>
+                <UserPlus size={13} /> 邀请
+              </button>
+            </div>
+            <div className="group-rail-members">
+              {activeAgents.slice(0, 6).map((agent) => {
                 const role = roleForAgent(agent, roles);
                 const working = allTasks.find((task) => task.assigneeAgentId === agent.id && task.status === 'in_progress');
                 return (
-                  <Link key={agent.id} to={`/colleagues/${agent.id}`} className="group-member-row">
-                    {role ? <AnimalPortrait species={role.species} size={32} decorative /> : <span className="group-member-mark">{agent.name.slice(0, 1)}</span>}
-                    <span><strong>{agent.name}{coordinator?.id === agent.id ? ' · 协调者' : ''}</strong><small>{role?.title ?? '同事'}{working ? ` · 正在做 ${working.code}` : ''}</small></span>
+                  <Link key={agent.id} to={`/colleagues/${agent.id}`} className="group-rail-member">
+                    {role ? <AnimalPortrait species={role.species} size={30} decorative /> : <span className="group-member-mark">{agent.name.slice(0, 1)}</span>}
+                    <span>
+                      <strong>{agent.name}{coordinator?.id === agent.id ? <em>协调者</em> : null}</strong>
+                      <small>{role?.title ?? '同事'}{working ? ` · 正在做 ${working.code}` : ''}</small>
+                    </span>
                   </Link>
                 );
               })}
             </div>
-            <Link to="/roles" className="text-link group-members-link">去岗位图鉴邀请更多同事 →</Link>
+            {activeAgents.length > 6 ? <p className="group-rail-more-note">还有 {activeAgents.length - 6} 位成员在群里</p> : null}
+            <Link to="/roles" className="text-link group-rail-link">打开岗位图鉴 <ArrowUpRight size={12} /></Link>
+          </section>
+
+          <section className="paper-sheet group-rail-card group-rail-tasks">
+            <div className="group-rail-head">
+              <div>
+                <div className="eyebrow">TASK BOARD</div>
+                <h2>任务进度</h2>
+              </div>
+              <Link to="/tasks" className="group-rail-more">全部 <ArrowUpRight size={13} /></Link>
+            </div>
+            <div className="group-rail-stats">
+              <div><span>待办</span><strong>{String(taskCounts.todo).padStart(2, '0')}</strong></div>
+              <div><span>进行中</span><strong>{String(taskCounts.in_progress).padStart(2, '0')}</strong></div>
+              <div><span>待验收</span><strong>{String(taskCounts.awaiting_review).padStart(2, '0')}</strong></div>
+              <div><span>已完成</span><strong>{String(taskCounts.done).padStart(2, '0')}</strong></div>
+            </div>
+            {activeOrders.length > 0 ? (
+              <Link to="/deliveries" className="group-rail-order">
+                <span><i /> {activeOrders.length} 个群委托进行中</span>
+                <ArrowUpRight size={13} />
+              </Link>
+            ) : null}
+            {focusTasks.length > 0 ? (
+              <div className="group-rail-task-list">
+                {focusTasks.map((task) => {
+                  const owner = task.assigneeAgentId ? agentById.get(task.assigneeAgentId) : null;
+                  return (
+                    <Link key={task.id} to={`/tasks/${task.id}`} className="group-rail-task">
+                      <span className={`group-task-status is-${task.status}`} aria-hidden="true" />
+                      <span>
+                        <strong>{task.code} · {task.title}</strong>
+                        <small>{owner?.name ?? '未指派'} · {TASK_STATUS[task.status] ?? task.status}</small>
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="group-rail-empty">
+                {liveTasks.length === 0
+                  ? '任务板上还是空的。发布一件事，大家就能开始分工。'
+                  : '现在没有待办或进行中的任务，完成的成果可以在交付页和任务板查看。'}
+              </p>
+            )}
+            <Link to="/tasks?schedule=1" className="group-rail-link group-rail-schedule"><span>自动调度与定时任务</span><ArrowUpRight size={12} /></Link>
+          </section>
+
+          {pendingActionCount > 0 ? (
+            <section className={`paper-sheet group-rail-card group-rail-attention ${pendingPlans.length > 0 ? 'group-plan-panel' : ''}`}>
+              <div className="group-rail-head">
+                <div>
+                  <div className="eyebrow">WAITING FOR YOU</div>
+                  <h2>等你处理</h2>
+                </div>
+                <span className="group-rail-count">{pendingActionCount}</span>
+              </div>
+              {pending.length > 0 ? (
+                <div className="group-rail-attention-group">
+                  <div className="group-rail-attention-label">同事在等你确认</div>
+                  {pending.slice(0, 3).map((confirmation) => (
+                    <button key={confirmation.id} type="button" className={`group-attention-item ${replyId === confirmation.id ? 'is-selected' : ''}`} onClick={() => startReply(confirmation)}>
+                      <span className="group-attention-mark">?</span>
+                      <span><strong>{confirmation.agentName}</strong><small>{confirmation.question}</small></span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {pendingPlans.length > 0 ? (
+                <div className="group-rail-attention-group">
+                  <div className="group-rail-attention-label">大雁递来的计划</div>
+                  {pendingPlans.slice(0, 2).map((draft) => (
+                    <Link key={draft.id} to="/tasks?schedule=1" className="group-attention-item">
+                      <span className="group-attention-mark is-plan">策</span>
+                      <span><strong>{draft.title}</strong><small>{draft.agentName} 提议 · {draft.tasks.length} 项任务 · {draft.schedules.length} 条定时计划</small></span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              {awaitingTasks.length > 0 ? (
+                <div className="group-rail-attention-group">
+                  <div className="group-rail-attention-label">等你验收的交付</div>
+                  {awaitingTasks.slice(0, 2).map((task) => (
+                    <Link key={task.id} to={`/tasks/${task.id}`} className="group-attention-item">
+                      <span className="group-attention-mark is-delivery">验</span>
+                      <span><strong>{task.code} · {task.title}</strong><small>查看差异、验收清单和交付说明</small></span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              <Link to="/deliveries" className="group-rail-link">打开交付页 <ArrowUpRight size={12} /></Link>
+            </section>
+          ) : null}
+
+          <section className="paper-sheet group-rail-card group-rail-ledger">
+            <div className="group-rail-head">
+              <div>
+                <div className="eyebrow">LEDGER</div>
+                <h2>本月账本</h2>
+              </div>
+              <Link to="/usage" className="group-rail-more">账本 <ArrowUpRight size={13} /></Link>
+            </div>
+            <div className="group-ledger-grid">
+              <div><span>运行轮次</span><strong>{thisMonth?.runs ?? 0}</strong></div>
+              <div><span>成功交付</span><strong>{thisMonth?.succeeded ?? 0}</strong></div>
+              <div><span>Token 用量</span><strong>{compactTokens(thisMonth?.totalTokens)}</strong></div>
+              <div><span>费用记录</span><strong>{thisMonth && thisMonth.costAvailableRuns > 0 ? formatCost(thisMonth.costUsd) : '—'}</strong></div>
+            </div>
+            <p className="group-rail-note">这里统计任务运行；群聊回复与内审轮暂未接入账本。</p>
           </section>
         </aside>
       </div>

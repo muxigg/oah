@@ -882,7 +882,12 @@ app.post('/api/projects/:id/agents', (req, res) => {
     agentId: id,
     at: stamp,
   });
+  db.prepare(
+    `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, created_at)
+     VALUES (?, ?, 'system', 'system', ?, '[]', ?)`,
+  ).run(randomUUID(), project.id, `${SPECIES[role.species].callName} · ${body.name} 加入了群聊，成为「${role.title}」。`, stamp);
   broadcast('agent.created', { projectId: project.id, agentId: id });
+  broadcast('group.updated', { projectId: project.id });
   res.status(201).json(getAgent(db, id));
 });
 
