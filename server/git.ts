@@ -391,6 +391,116 @@ export function mergeTask(task: Task, project: Project): { merged: boolean; merg
   return { merged: true, mergeCommit: gitText(repo, ['rev-parse', 'HEAD']).trim() };
 }
 
+export interface WorkOrderWorkspace {
+  branch: string;
+  worktreePath: string;
+  baseSha: string;
+}
+
+/**
+ * A work order owns an integration branch/worktree. Subtasks branch from it
+ * and merge back into it; the protected project base branch is untouched
+ * until the keeper accepts the final delivery.
+ */
+export function ensureWorkOrderWorktree(
+  order: { id: string; integrationBranch: string | null; integrationWorktreePath: string | null; integrationBaseSha: string | null },
+  project: Project,
+  dataDir: string,
+): WorkOrderWorkspace {
+  const repo = project.repoPath;
+  if (!gitOk(repo, ['rev-parse', '--is-inside-work-tree'])) {
+    throw new HttpError(400, '项目仓库已不在原来的位置，或者不再是 Git 仓库。');
+  }
+  const suffix = order.id.replace(/-/g, '').slice(0, 8);
+  const branch = order.integrationBranch || `oah/integration-${suffix}`;
+  const worktreePath = order.integrationWorktreePath || path.join(dataDir, 'worktrees', project.id.slice(0, 8), `integration-${suffix}`);
+  const baseSha = order.integrationBaseSha || getBranchSha(repo, project.baseBranch);
+  if (fs.existsSync(worktreePath) && fs.existsSync(path.join(worktreePath, '.git'))) {
+    return { branch, worktreePath, baseSha };
+  }
+  fs.mkdirSync(path.dirname(worktreePath), { recursive: true });
+  runGit(repo, ['worktree', 'prune'], true);
+  if (fs.existsSync(worktreePath)) {
+    const entries = fs.readdirSync(worktreePath);
+    if (entries.length === 0) fs.rmdirSync(worktreePath);
+    else throw new HttpError(409, `集成分支工作区路径 ${worktreePath} 已被占用。`);
+  }
+  const branchExists = gitOk(repo, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+  const args = branchExists
+    ? ['-C', repo, 'worktree', 'add', worktreePath, branch]
+    : ['-C', repo, 'worktree', 'add', '-b', branch, worktreePath, baseSha];
+  const result = runGit(process.cwd(), args, true);
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout || '').trim();
+    throw new HttpError(409, `无法为群委托准备集成分支：${detail || 'git worktree add 失败'}`);
+  }
+  return { branch, worktreePath, baseSha };
+}
+
+export function mergeTaskIntoIntegration(task: Task, targetWorktreePath: string, message: string): { merged: boolean; mergeCommit: string | null } {
+  if (!task.worktreePath || !task.baseSha || !fs.existsSync(task.worktreePath)) return { merged: false, mergeCommit: null };
+  commitWorktree(task);
+  if (aheadCount(task) === 0) return { merged: false, mergeCommit: null };
+  if (!task.branch) throw new HttpError(409, '这个任务还没有自己的分支。');
+  if (!fs.existsSync(targetWorktreePath)) throw new HttpError(409, '群委托的集成分支工作区已经不在了。');
+  const dirty = gitText(targetWorktreePath, ['status', '--porcelain']).trim();
+  if (dirty) throw new HttpError(409, '群委托的集成分支里还有未收好的改动，暂时不能内审合并。');
+  const merge = runGit(
+    targetWorktreePath,
+    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', message, task.branch],
+    true,
+  );
+  if (merge.status !== 0) {
+    let conflicts = '';
+    const inMerge = runGit(targetWorktreePath, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], true).status === 0;
+    if (inMerge) {
+      const names = runGit(targetWorktreePath, ['diff', '--name-only', '--diff-filter=U'], true).stdout || '';
+      conflicts = names.trim().split('\n').filter(Boolean).join('、');
+      runGit(targetWorktreePath, ['merge', '--abort'], true);
+    }
+    const detail = (merge.stderr || merge.stdout || '').trim();
+    throw new HttpError(409, `合入集成分支没有成功${conflicts ? `，这些文件有冲突：${conflicts}` : ''}。集成分支已恢复原样。`, detail.slice(0, 1600));
+  }
+  return { merged: true, mergeCommit: gitText(targetWorktreePath, ['rev-parse', 'HEAD']).trim() };
+}
+
+export function mergeIntegrationIntoBase(
+  project: Project,
+  branch: string,
+  message: string,
+  baseBranch?: string | null,
+): { merged: boolean; mergeCommit: string | null } {
+  const repo = project.repoPath;
+  const target = baseBranch || project.baseBranch;
+  const dirty = gitText(repo, ['status', '--porcelain']).trim();
+  if (dirty) throw new HttpError(409, '主工作区里还有未收好的改动。请先提交或暂存这些改动，再确认最终交付。');
+  const current = runGit(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], true);
+  if (current.status !== 0) throw new HttpError(409, '主仓库现在处于游离 HEAD 状态。请先切回基础分支，再确认最终交付。');
+  const currentBranch = current.stdout.trim();
+  if (currentBranch !== target) throw new HttpError(409, `主仓库现在在 ${currentBranch} 分支；请先切回 ${target}，再确认最终交付。`);
+  const ahead = Number(gitText(repo, ['rev-list', '--count', `${target}..${branch}`]).trim()) || 0;
+  if (ahead === 0) return { merged: false, mergeCommit: null };
+  const merge = runGit(repo, ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', message, branch], true);
+  if (merge.status !== 0) {
+    let conflicts = '';
+    const inMerge = runGit(repo, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], true).status === 0;
+    if (inMerge) {
+      const names = runGit(repo, ['diff', '--name-only', '--diff-filter=U'], true).stdout || '';
+      conflicts = names.trim().split('\n').filter(Boolean).join('、');
+      runGit(repo, ['merge', '--abort'], true);
+    }
+    const detail = (merge.stderr || merge.stdout || '').trim();
+    throw new HttpError(409, `最终交付合入 ${target} 没有成功${conflicts ? `，这些文件有冲突：${conflicts}` : ''}。主分支已恢复原样，集成分支仍然保留。`, detail.slice(0, 1600));
+  }
+  return { merged: true, mergeCommit: gitText(repo, ['rev-parse', 'HEAD']).trim() };
+}
+
+export function removeWorkOrderWorktree(project: Project, worktreePath: string | null): void {
+  if (!worktreePath) return;
+  runGit(project.repoPath, ['worktree', 'remove', '--force', worktreePath], true);
+  runGit(project.repoPath, ['worktree', 'prune'], true);
+}
+
 export function gitStatusShort(repoPath: string): string {
   return gitText(repoPath, ['status', '--short']);
 }

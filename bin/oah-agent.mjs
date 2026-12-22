@@ -25,11 +25,12 @@ function usage(exitCode = 0) {
     '  node oah-agent.mjs create-tasks                 从 stdin 读取 { "tasks": [...] } 或任务数组，批量创建',
     '  node oah-agent.mjs propose-plan                 从 stdin 读取后续计划/调度草案，提交给护林人确认',
     '                                                  格式：{ "title": "...", "summary": "...", "tasks": [...], "schedules": [...] }',
+    '  node oah-agent.mjs accept-task T-002             内审通过群委托里等待验收的子任务（合入集成分支）',
     '',
     '说明：',
     '  - dependsOn 可填现有任务编号（如 T-004）或同一批任务的 key。',
     '  - 也可以用 --brief-file / --acceptance-file 指定 UTF-8 文本文件。',
-    '  - 只能创建待办任务并指派同事；验收、合并、启动任务仍由护林人决定。',
+    '  - 只能创建待办任务并指派同事；accept-task 只用于群委托内等待内审的子任务，改动只进集成分支，主分支仍由护林人最终验收。',
     '  - propose-plan 只会提交草案，护林人确认前不会创建任务，也不会启用定时计划。',
   ].join('\n');
   (exitCode === 0 ? process.stdout : process.stderr).write(text + '\n');
@@ -202,6 +203,18 @@ async function main() {
     console.log(`已提交计划草案「${draft.title}」，等待护林人确认启用。`);
     console.log(`草案 ID：${draft.id}`);
     console.log(`包含后续任务 ${draft.tasks.length} 项、定时计划 ${draft.schedules.length} 条。确认前不会创建任务或启用计划。`);
+    return;
+  }
+
+  if (command === 'accept-task') {
+    const code = args[1];
+    if (!code) {
+      console.error('用法：node oah-agent.mjs accept-task T-002');
+      process.exit(2);
+    }
+    const result = await api('POST', `/api/agent-tools/tasks/${encodeURIComponent(code)}/accept`, {});
+    console.log(`内审通过 ${result.task.code}「${result.task.title}」；改动已合入群委托「${result.workOrder?.title || ''}」的集成分支，最终仍等护林人验收。`);
+    if (result.workOrder?.status === 'delivered') console.log('这是最后一项子任务，最终交付卡已发到群里。');
     return;
   }
 

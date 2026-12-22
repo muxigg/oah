@@ -354,6 +354,12 @@ test('协调者工具必须使用运行期令牌', async () => {
     body: JSON.stringify({ question: '不应该被创建' }),
   });
   assert.equal(fakeConfirmation.status, 401);
+  const fakeAccept = await fetch(`${base}/api/agent-tools/tasks/T-001/accept`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer fake-token' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(fakeAccept.status, 401);
   const fakeTestRun = await fetch(`${base}/api/agent-tools/tests/run`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer fake-token' },

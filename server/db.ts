@@ -219,7 +219,10 @@ export function openDatabase(dir: string): DB {
       updated_at TEXT NOT NULL,
       delivered_at TEXT,
       accepted_at TEXT,
-      delivery_message_id TEXT
+      delivery_message_id TEXT,
+      integration_branch TEXT,
+      integration_worktree_path TEXT,
+      integration_base_sha TEXT
     );
 
     CREATE TABLE IF NOT EXISTS group_messages (
@@ -333,6 +336,16 @@ export function openDatabase(dir: string): DB {
   const groupMessageColumns = db.prepare('PRAGMA table_info(group_messages)').all() as any[];
   if (!groupMessageColumns.some((column) => column.name === 'work_order_id')) {
     db.exec('ALTER TABLE group_messages ADD COLUMN work_order_id TEXT');
+  }
+  const workOrderColumns = db.prepare('PRAGMA table_info(work_orders)').all() as any[];
+  if (!workOrderColumns.some((column) => column.name === 'integration_branch')) {
+    db.exec('ALTER TABLE work_orders ADD COLUMN integration_branch TEXT');
+  }
+  if (!workOrderColumns.some((column) => column.name === 'integration_worktree_path')) {
+    db.exec('ALTER TABLE work_orders ADD COLUMN integration_worktree_path TEXT');
+  }
+  if (!workOrderColumns.some((column) => column.name === 'integration_base_sha')) {
+    db.exec('ALTER TABLE work_orders ADD COLUMN integration_base_sha TEXT');
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_work_order ON tasks(work_order_id)');
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];

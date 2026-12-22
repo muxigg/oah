@@ -14,11 +14,12 @@ import {
   nowIso,
 } from './db';
 import { HttpError } from './errors';
-import { commitWorktree, ensureWorktree, mergeTask } from './git';
+import { commitWorktree, ensureWorktree, getBranchSha, mergeTask, mergeTaskIntoIntegration, type WorkOrderWorkspace } from './git';
 import { buildRunPrompt } from './prompt';
 import { runtimeMeta, startAgentRun, type AgentRunHandle, type AgentRunOutcome } from './runtimes';
 import { maxConcurrent, port, runTimeoutMs } from './config';
 import { ensureWorktreeSandboxAcl } from './windowsAcl';
+import { ensureWorkOrderWorkspace, getWorkOrder } from './workOrders';
 
 export type Publish = (reason: string, payload?: Record<string, unknown>) => void;
 
@@ -165,7 +166,19 @@ export class RunManager {
       }
     }
 
-    // Give this task its own git worktree on first use.
+    // Give this task its own git worktree on first use. Tasks in a work order
+    // branch from the work order's integration branch; plain tasks keep the
+    // existing base-branch flow.
+    const workOrder = task.workOrderId ? getWorkOrder(this.db, task.workOrderId) : null;
+    if (task.workOrderId && !workOrder) throw new HttpError(409, '这项任务所属的群委托已经不存在了。');
+    if (workOrder) {
+      const integration = ensureWorkOrderWorkspace(this.db, workOrder.id, project, this.dataDir);
+      if (!task.worktreePath) {
+        const integrationHead = getBranchSha(project.repoPath, integration.branch);
+        this.db.prepare('UPDATE tasks SET base_branch = ?, base_sha = ?, updated_at = ? WHERE id = ?').run(integration.branch, integrationHead, nowIso(), task.id);
+        task = getTask(this.db, task.id)!;
+      }
+    }
     const previousRun = this.latestRun(task.id);
     try {
       const { workspace, created } = ensureWorktree(task, project, this.dataDir);
@@ -445,7 +458,7 @@ export class RunManager {
     return getRun(this.db, runId)!;
   }
 
-  approveTask(taskId: string, options: { autoStartDependents?: boolean } = {}): ApproveResult {
+  approveTask(taskId: string, options: { autoStartDependents?: boolean; reviewedBy?: 'keeper' | 'coordinator' } = {}): ApproveResult {
     const task = getTask(this.db, taskId);
     if (!task) throw new HttpError(404, '没有找到这项任务。');
     if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它。');
@@ -459,8 +472,18 @@ export class RunManager {
     if (pending) throw new HttpError(409, '还有一轮工作没有结束。');
 
     let merged: { merged: boolean; mergeCommit: string | null } = { merged: false, mergeCommit: null };
+    let workOrderWorkspace: WorkOrderWorkspace | null = null;
     try {
-      merged = mergeTask(task, project);
+      const workOrder = task.workOrderId ? getWorkOrder(this.db, task.workOrderId) : null;
+      if (options.reviewedBy === 'coordinator' && !workOrder) {
+        throw new HttpError(409, '只有群委托里的子任务可以内审通过。');
+      }
+      if (workOrder) {
+        workOrderWorkspace = ensureWorkOrderWorkspace(this.db, workOrder.id, project, this.dataDir);
+        merged = mergeTaskIntoIntegration(task, workOrderWorkspace.worktreePath, `merge: ${task.code} ${task.title}`);
+      } else {
+        merged = mergeTask(task, project);
+      }
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new HttpError(409, `验收合并时出了问题：${error instanceof Error ? error.message : String(error)}`);
@@ -469,11 +492,13 @@ export class RunManager {
     this.db
       .prepare("UPDATE tasks SET status = 'done', merge_commit = ?, completed_at = ?, updated_at = ? WHERE id = ?")
       .run(merged.mergeCommit, stamp, stamp, task.id);
+    const mergeTarget = workOrderWorkspace ? `群委托的集成分支 ${workOrderWorkspace.branch}` : task.baseBranch || project.baseBranch;
+    const verdict = options.reviewedBy === 'coordinator' ? '大雁内审通过' : '你验收通过';
     addActivity(
       this.db,
       project.id,
       'approve',
-      merged.merged ? `你验收通过了「${task.title}」，改动已合入 ${task.baseBranch || project.baseBranch}。` : `你验收通过了「${task.title}」。`,
+      merged.merged ? `${verdict}了「${task.title}」，改动已合入 ${mergeTarget}。` : `${verdict}了「${task.title}」。`,
       { agentId: task.assigneeAgentId, taskId: task.id },
     );
     this.publish('task.approved', { taskId: task.id });

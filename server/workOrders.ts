@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { WorkOrder } from '../shared/types';
-import { addActivity, getTask, listTaskSummaries, nowIso, type DB } from './db';
+import type { Project, WorkOrder } from '../shared/types';
+import { addActivity, getProject, getTask, listTaskSummaries, nowIso, type DB } from './db';
 import { HttpError } from './errors';
+import { ensureWorkOrderWorktree, mergeIntegrationIntoBase, removeWorkOrderWorktree, type WorkOrderWorkspace } from './git';
 
 function mapWorkOrder(db: DB, row: any): WorkOrder {
   const taskIds = (db.prepare('SELECT id FROM tasks WHERE work_order_id = ? ORDER BY created_at ASC').all(row.id) as any[]).map((item) => item.id);
@@ -20,6 +21,9 @@ function mapWorkOrder(db: DB, row: any): WorkOrder {
     deliveredAt: row.delivered_at ?? null,
     acceptedAt: row.accepted_at ?? null,
     deliveryMessageId: row.delivery_message_id ?? null,
+    integrationBranch: row.integration_branch ?? null,
+    integrationWorktreePath: row.integration_worktree_path ?? null,
+    integrationBaseSha: row.integration_base_sha ?? null,
   };
 }
 
@@ -32,6 +36,29 @@ export function listWorkOrders(db: DB, projectId: string): WorkOrder[] {
 export function getWorkOrder(db: DB, id: string): WorkOrder | null {
   const row = db.prepare(`${ORDER_SELECT} WHERE w.id = ?`).get(id) as any;
   return row ? mapWorkOrder(db, row) : null;
+}
+
+export function ensureWorkOrderWorkspace(db: DB, orderId: string, project: Project, dataDir: string): WorkOrderWorkspace {
+  const row = db.prepare('SELECT * FROM work_orders WHERE id = ?').get(orderId) as any;
+  if (!row) throw new HttpError(404, '没有找到这份群委托。');
+  const workspace = ensureWorkOrderWorktree(
+    {
+      id: row.id,
+      integrationBranch: row.integration_branch ?? null,
+      integrationWorktreePath: row.integration_worktree_path ?? null,
+      integrationBaseSha: row.integration_base_sha ?? null,
+    },
+    project,
+    dataDir,
+  );
+  db.prepare('UPDATE work_orders SET integration_branch = ?, integration_worktree_path = ?, integration_base_sha = ?, updated_at = ? WHERE id = ?').run(
+    workspace.branch,
+    workspace.worktreePath,
+    workspace.baseSha,
+    nowIso(),
+    orderId,
+  );
+  return workspace;
 }
 
 /**
@@ -77,16 +104,21 @@ export function syncWorkOrderForTask(db: DB, taskId: string, now = new Date()): 
   return { workOrder: getWorkOrder(db, row.id)!, messageId };
 }
 
-export function acceptWorkOrder(db: DB, id: string, now = new Date()): WorkOrder {
+export function acceptWorkOrder(db: DB, id: string, now = new Date(), project?: Project): WorkOrder {
   const row = db.prepare(`${ORDER_SELECT} WHERE w.id = ?`).get(id) as any;
   if (!row) throw new HttpError(404, '没有找到这份群委托。');
   if (row.status !== 'delivered') throw new HttpError(409, row.status === 'accepted' ? '这份最终交付已经验收过了。' : '这份群委托还没有到最终交付阶段。');
   const stamp = now.toISOString();
+  const targetProject = project ?? getProject(db, row.project_id);
+  if (row.integration_branch && targetProject) {
+    mergeIntegrationIntoBase(targetProject, row.integration_branch, `merge: 群委托「${row.title}」`, targetProject.baseBranch);
+    removeWorkOrderWorktree(targetProject, row.integration_worktree_path ?? null);
+  }
   db.prepare("UPDATE work_orders SET status = 'accepted', accepted_at = ?, updated_at = ? WHERE id = ?").run(stamp, stamp, id);
   db.prepare(
     `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, work_order_id, created_at)
      VALUES (?, ?, 'keeper', 'text', ?, '[]', ?, ?)`,
   ).run(randomUUID(), row.project_id, `我确认验收了群委托「${row.title}」的最终交付。`, row.id, stamp);
-  addActivity(db, row.project_id, 'approve', `护林人验收通过了群委托「${row.title}」的最终交付。`, { agentId: row.lead_agent_id ?? null, at: stamp });
+  addActivity(db, row.project_id, 'approve', `护林人验收通过了群委托「${row.title}」的最终交付${row.integration_branch ? `，已合入 ${targetProject?.baseBranch || '主分支'}` : ''}。`, { agentId: row.lead_agent_id ?? null, at: stamp });
   return getWorkOrder(db, id)!;
 }

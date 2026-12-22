@@ -48,7 +48,7 @@ import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
 import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
-import { acceptWorkOrder, syncWorkOrderForTask } from './workOrders';
+import { acceptWorkOrder, getWorkOrder, syncWorkOrderForTask } from './workOrders';
 import { CoordinatorChat } from './groupChatRunner';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
@@ -1540,6 +1540,35 @@ app.get('/api/agent-tools/confirmations/:id', (req, res) => {
   if (!confirmation) throw new HttpError(404, '没有找到这条确认请求。');
   if (confirmation.agentId !== agent.id) throw new HttpError(403, '只能查看自己发起的确认。');
   res.json(confirmation);
+});
+
+app.post('/api/agent-tools/tasks/:ref/accept', (req, res) => {
+  const { session, agent } = requireCoordinatorTool(req);
+  const project = requireProject(session.projectId);
+  const ref = decodeURIComponent(req.params.ref).trim();
+  const task = listTaskSummaries(db, project.id).find((item) => !item.archivedAt && (item.id === ref || item.code.toLowerCase() === ref.toLowerCase()));
+  if (!task) throw new HttpError(404, '没有找到这项群任务。');
+  if (!task.workOrderId) throw new HttpError(409, '这项任务不属于群委托，不能由大雁内审。');
+  const workOrder = getWorkOrder(db, task.workOrderId);
+  if (!workOrder || workOrder.projectId !== project.id) throw new HttpError(409, '这项任务所属的群委托已经不存在了。');
+  if (task.status !== 'awaiting_review') throw new HttpError(409, '只有群委托里待验收的子任务才能由大雁内审通过。');
+  const result = manager.approveTask(task.id, { reviewedBy: 'coordinator' });
+  scheduler.dispatchReadyTasks(project.id);
+  const delivery = syncWorkOrderForTask(db, task.id);
+  const refreshedOrder = getWorkOrder(db, workOrder.id)!;
+  db.prepare(
+    `INSERT INTO group_messages (id, project_id, author_type, author_agent_id, kind, body, mentions, work_order_id, created_at)
+     VALUES (?, ?, 'agent', ?, 'text', ?, '[]', ?, ?)`,
+  ).run(
+    randomUUID(),
+    project.id,
+    agent.id,
+    `内审通过 ${task.code}「${task.title}」。改动已合入群委托「${workOrder.title}」的集成分支${refreshedOrder.integrationBranch ? ` ${refreshedOrder.integrationBranch}` : ''}，最终交付仍等你确认。`,
+    workOrder.id,
+    nowIso(),
+  );
+  broadcast('group.updated', { projectId: project.id, taskId: task.id });
+  res.json({ ...result, workOrder: delivery?.workOrder ?? refreshedOrder });
 });
 
 const activeTestRuns = new Set<string>();

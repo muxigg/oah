@@ -196,6 +196,9 @@ export interface WorkOrder {
   deliveredAt: string | null;
   acceptedAt: string | null;
   deliveryMessageId: string | null;
+  integrationBranch: string | null;
+  integrationWorktreePath: string | null;
+  integrationBaseSha: string | null;
 }
 
 export type TestInstallMode = 'auto' | 'none' | 'npm-ci' | 'npm-install' | 'pnpm-frozen' | 'pnpm-install';
