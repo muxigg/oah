@@ -156,6 +156,7 @@ export default function TaskBoard() {
           </p>
         </div>
         <div className="board-header-actions">
+          <Link to="/archive" className="btn btn-quiet">归档架</Link>
           <div className="board-total">
             <span>在途</span>
             <strong>{String(tasks.filter((t) => t.status !== 'done').length).padStart(2, '0')}</strong>

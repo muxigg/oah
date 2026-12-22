@@ -7,6 +7,7 @@ import { roleOrder } from '../lib/agents';
 import { splitLines } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { Prose } from '../components/Prose';
+import { GroupTabs } from '../components/GroupTabs';
 
 const HERO_CRITTERS: Array<{ species: SpeciesId; size: number; className: string }> = [
   { species: 'goose', size: 76, className: 'cluster-goose' },
@@ -130,6 +131,7 @@ export default function RoleGuide() {
 
   return (
     <div className="page roles-page">
+      <GroupTabs />
       <header className="roles-hero">
         <div className="roles-hero-copy reveal">
           <div className="eyebrow">FIELD GUIDE · 林地岗位图鉴</div>

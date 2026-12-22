@@ -117,8 +117,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     });
 
     await page.goto(base, { waitUntil: 'networkidle' });
-    assert.equal(await page.locator('.sidebar-nav .nav-item').count(), 7);
-    assert.deepEqual(await page.locator('.sidebar-nav .nav-label').allInnerTexts(), ['栖息地', '群聊', '任务板', '归档架', '用量账本', '运行方式', '角色图鉴']);
+    assert.equal(await page.locator('.sidebar-nav').count(), 0, 'the sidebar should be group-first instead of a classic nav');
+    assert.equal(await page.locator('.sidebar-groups .sidebar-section-label').innerText(), '我的群');
+    assert.match(await page.locator('.sidebar-groups').innerText(), /还没有群/);
     assert.equal(await page.locator('.sidebar-search-trigger').count(), 0);
     assert.equal(await page.locator('.sidebar-utility-nav .sidebar-tool-item').count(), 3);
     log('Empty clearing: connect a Git repository through the dialog');
@@ -152,7 +153,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.screenshot({ path: path.join(outDir, 'ui-agent-profile.png'), fullPage: true });
 
     log('Back to habitat; create a task from the dashboard');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^栖息地/ }).click();
+    await page.locator('.brand').click();
     await page.waitForURL(`${base}/`);
     await page.locator('.getting-started-steps > li.is-done').waitFor();
     assert.equal(await page.locator('.getting-started-steps > li.is-done').count(), 1);
@@ -288,7 +289,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(git(['status', '--porcelain']), '');
 
     log('Task board reflects all four columns (done column has the task)');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^任务板/ }).click();
+    await page.goto(`${base}/tasks`);
     await page.waitForURL(`${base}/tasks`);
     await page.locator('.board-column-done .task-card').waitFor();
     assert.match(await page.locator('.board-column-done').innerText(), /我的第一项彩排任务/);
@@ -332,7 +333,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('heading', { name: '我的第一项彩排任务', level: 1 }).waitFor();
 
     log('Create a custom role from the field guide');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^角色图鉴/ }).click();
+    await page.goto(`${base}/roles`);
     await page.waitForURL(`${base}/roles`);
     await page.getByRole('button', { name: /创造一个自定义岗位/ }).click();
     await page.getByRole('dialog').waitFor();
@@ -362,7 +363,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     log('Runtime manager: inspect runtimes, then hire through the Claude Code entry when available');
     const runtimesNow = await (await fetch(`${base}/api/runtimes?refresh=1`)).json();
     const claudeRuntime = runtimesNow.find((runtime: any) => runtime.id === 'claude');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^运行方式/ }).click();
+    await page.goto(`${base}/runtimes`);
     await page.waitForURL(`${base}/runtimes`);
     await page.locator('.runtime-card').first().waitFor();
     const runtimeLabels = await page.locator('.runtime-card h2').allInnerTexts();
@@ -390,7 +391,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     }
 
     log('Create a custom role with the extended fox nature');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^角色图鉴/ }).click();
+    await page.goto(`${base}/roles`);
     await page.waitForURL(`${base}/roles`);
     await page.getByRole('button', { name: /创造一个自定义岗位/ }).click();
     let dialog = page.getByRole('dialog');
@@ -514,7 +515,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.ok(finalBackups.backups.some((backup: any) => backup.kind === 'manual'));
 
     log('Usage ledger shows the yearly rings heatmap, streaks and daily bars');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^用量账本/ }).click();
+    await page.goto(`${base}/usage`);
     await page.waitForURL(`${base}/usage`);
     await page.locator('.usage-rings-grid').waitFor();
     assert.equal(await page.locator('.usage-rings-grid .usage-ring-cell').count(), 84);
@@ -554,7 +555,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'spring');
 
     log('Task board scheduling panel pauses/resumes and creates then deletes a daily plan');
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^任务板/ }).click();
+    await page.goto(`${base}/tasks`);
     await page.waitForURL(`${base}/tasks`);
     const scheduleProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
     const scheduleBundle = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
@@ -648,7 +649,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       ).run(chatCoordinatorId, scheduleProject.id, 'goose', '大雁', 'demo', new Date().toISOString());
     }
     confirmChatDb.close();
-    await page.locator('.sidebar-nav').getByRole('link', { name: /^群聊/ }).click();
+    await page.locator('.sidebar-groups .project-item').filter({ hasText: '界面验收林地' }).click();
     await page.waitForURL(`${base}/group`);
     await page.locator('.group-room-page').waitFor();
     await page.locator('.group-plan-panel').waitFor();

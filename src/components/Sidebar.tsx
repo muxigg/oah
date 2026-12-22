@@ -1,20 +1,10 @@
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Archive, BarChart3, BookOpen, ClipboardList, DatabaseBackup, Home, MessageSquareText, Plug, Plus, Settings2, TreePine } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { Activity, DatabaseBackup, Plus, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
 import { NotificationToggle } from './NotificationToggle';
 import { ThemeSwitcher } from './ThemeSwitcher';
-
-const NAV = [
-  { to: '/', label: '栖息地', hint: '今日的林地', icon: Home, end: true },
-  { to: '/group', label: '群聊', hint: '大雁与同事', icon: MessageSquareText, end: false },
-  { to: '/tasks', label: '任务板', hint: '安排与验收', icon: ClipboardList, end: false },
-  { to: '/archive', label: '归档架', hint: '收好的旧任务', icon: Archive, end: false },
-  { to: '/usage', label: '用量账本', hint: '轮次与耗时', icon: BarChart3, end: false },
-  { to: '/runtimes', label: '运行方式', hint: '工具与连接', icon: Plug, end: false },
-  { to: '/roles', label: '角色图鉴', hint: '林地岗位志', icon: BookOpen, end: false },
-];
 
 const UTILITY_NAV = [
   { to: '/backups', label: '备份与恢复', icon: DatabaseBackup },
@@ -48,9 +38,7 @@ export function Sidebar() {
   const bootstrap = useBootstrap();
   const { currentProjectId, setCurrentProjectId, openDialog } = useUi();
   const navigate = useNavigate();
-  const location = useLocation();
   const projects = bootstrap.data?.projects ?? [];
-  const current = projects.find((p) => p.id === currentProjectId);
 
   return (
     <aside className="sidebar">
@@ -68,30 +56,9 @@ export function Sidebar() {
         </NavLink>
         <p className="sidebar-motto">把每位同事，放在适合它的树梢上。</p>
 
-        <nav className="sidebar-nav" aria-label="主导航">
-          <div className="sidebar-section-label">巡林</div>
-          {NAV.map(({ to, label, hint, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `nav-item ${isActive ? 'is-active' : ''}`}
-            >
-              <span className="nav-icon">
-                <Icon size={18} strokeWidth={1.7} />
-              </span>
-              <span className="nav-text">
-                <span className="nav-label">{label}</span>
-                <span className="nav-hint">{hint}</span>
-              </span>
-              {to === '/tasks' && current && current.openCount > 0 ? <span className="nav-count">{current.openCount}</span> : null}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="sidebar-projects">
+        <div className="sidebar-projects sidebar-groups">
           <div className="sidebar-section-row">
-            <div className="sidebar-section-label">栖息地</div>
+            <div className="sidebar-section-label">我的群</div>
             <button
               type="button"
               className="sidebar-add-project"
@@ -103,7 +70,7 @@ export function Sidebar() {
             </button>
           </div>
           {projects.length === 0 ? (
-            <p className="sidebar-empty-projects">还没有栖息地。连上一个仓库，把第一把椅子摆好。</p>
+            <p className="sidebar-empty-projects">还没有群。连上一个仓库，把第一个群建起来。</p>
           ) : (
             <ul className="project-list">
               {projects.map((p) => {
@@ -114,21 +81,8 @@ export function Sidebar() {
                       type="button"
                       className={`project-item ${active ? 'is-active' : ''}`}
                       onClick={() => {
-                        if (!active) {
-                          setCurrentProjectId(p.id);
-                          if (
-                            location.pathname.startsWith('/colleagues') ||
-                            location.pathname.startsWith('/archive') ||
-                            location.pathname.startsWith('/usage') ||
-                            location.pathname.startsWith('/runtimes') ||
-                            location.pathname.startsWith('/backups') ||
-                            location.pathname.startsWith('/settings') ||
-                            location.pathname.startsWith('/diagnostics') ||
-                            /^\/tasks\/.+/.test(location.pathname)
-                          ) {
-                            navigate('/');
-                          }
-                        }
+                        setCurrentProjectId(p.id);
+                        navigate('/group');
                       }}
                     >
                       <span className="project-leaf">
@@ -143,6 +97,7 @@ export function Sidebar() {
               })}
             </ul>
           )}
+          <p className="sidebar-group-tip">每个群里有：群聊 · 任务 · 交付 · 账本；成员和运行方式在群顶部。</p>
         </div>
 
         <div className="sidebar-foot">
