@@ -512,7 +512,7 @@ export default function GroupRoom() {
                   : '现在没有待办或进行中的任务，完成的成果可以在交付页和任务板查看。'}
               </p>
             )}
-            <Link to="/tasks?schedule=1" className="group-rail-link group-rail-schedule"><span>自动调度与定时任务</span><ArrowUpRight size={12} /></Link>
+            <Link to="/tasks?schedule=1" className="group-rail-link group-rail-schedule"><span>调度与计划</span><ArrowUpRight size={12} /></Link>
           </section>
 
           {pendingActionCount > 0 ? (

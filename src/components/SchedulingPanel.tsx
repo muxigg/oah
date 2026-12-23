@@ -154,14 +154,14 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
   const pendingDrafts = report?.planDrafts.filter((draft) => draft.status === 'pending') ?? [];
 
   return (
-    <section className="paper-sheet scheduling-panel" aria-label="自动调度">
+    <section className="paper-sheet scheduling-panel" aria-label="调度与计划">
       <div className="scheduling-head">
         <div>
-          <div className="eyebrow">AUTO DISPATCH · 自动调度</div>
+          <div className="eyebrow">SCHEDULE &amp; PLANS · 调度与计划</div>
           <h2>让准备好的事，自己往下走</h2>
           <p>自动开工，但不会自动验收。到待验收就会停下来，等你过目。</p>
         </div>
-        <button type="button" className="scheduling-close" aria-label="关闭自动调度" onClick={onClose}><X size={16} /></button>
+        <button type="button" className="scheduling-close" aria-label="关闭调度与计划" onClick={onClose}><X size={16} /></button>
       </div>
 
       {query.isLoading ? (
@@ -189,7 +189,7 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
               type="button"
               className={`btn btn-quiet scheduling-pause ${report.config.schedulerPaused ? 'is-paused' : ''}`}
               disabled={Boolean(busy)}
-              onClick={() => void updateConfig({ schedulerPaused: !report.config.schedulerPaused }, report.config.schedulerPaused ? '自动调度已恢复。' : '自动调度已全部暂停。')}
+              onClick={() => void updateConfig({ schedulerPaused: !report.config.schedulerPaused }, report.config.schedulerPaused ? '调度已恢复。' : '调度已全部暂停。')}
             >
               {report.config.schedulerPaused ? <Play size={14} /> : <Pause size={14} />}
               {report.config.schedulerPaused ? '恢复全部调度' : '暂停全部调度'}
@@ -198,7 +198,7 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
           <div className="scheduling-state">
             <span>正在运行 <strong>{report.state.activeRuns}</strong> / {report.config.maxConcurrentRuns}</span>
             <span>可自动开工 <strong>{report.state.readyCount}</strong> 项</span>
-            {report.config.schedulerPaused ? <span className="is-warn">自动调度已暂停</span> : null}
+            {report.config.schedulerPaused ? <span className="is-warn">调度已暂停</span> : null}
             {report.state.budgetBlocked ? <span className="is-warn" title={report.state.budgetMessage}><AlertCircle size={12} /> 预算已到上限，自动开工已停</span> : null}
           </div>
 

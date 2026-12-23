@@ -163,7 +163,7 @@ export default function TaskBoard() {
             <small>件任务</small>
           </div>
           <button type="button" className={`btn btn-quiet board-scheduling-button ${showScheduling ? 'is-active' : ''}`} aria-expanded={showScheduling} onClick={() => setShowScheduling((value) => !value)}>
-            <CalendarClock size={17} /> 自动调度
+            <CalendarClock size={17} /> 调度与计划
           </button>
           <button type="button" className="btn btn-primary btn-large" onClick={() => openDialog({ type: 'new-task' })}>
             <ClipboardPlus size={19} strokeWidth={1.8} /> 安排新任务

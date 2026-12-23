@@ -582,7 +582,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       ],
     });
     seedDb.close();
-    await page.getByRole('button', { name: '自动调度' }).click();
+    await page.getByRole('button', { name: '调度与计划' }).click();
     await page.locator('.scheduling-panel').waitFor();
     const panelTextWhilePaused = await page.locator('.scheduling-panel').innerText();
     assert.doesNotMatch(panelTextWhilePaused, /自动接力/);
