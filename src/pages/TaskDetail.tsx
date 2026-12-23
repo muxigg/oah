@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -60,7 +60,6 @@ interface AutoStartedTask {
   code: string;
   title: string;
   agentName: string;
-  runId: string;
 }
 
 interface ApproveResponse {
@@ -435,7 +434,6 @@ export default function TaskDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [autoStartNext, setAutoStartNext] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
 
   const detail = detailQuery.data;
@@ -447,15 +445,6 @@ export default function TaskDetailPage() {
     setActionError(null);
     setBusy(null);
   }, [taskId]);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem('woodland:auto-start-dependents') ?? window.localStorage.getItem('woodland-crew:auto-start-dependents');
-      setAutoStartNext(saved === '1');
-    } catch {
-      /* localStorage may be unavailable */
-    }
-  }, []);
 
   async function refresh() {
     await queryClient.invalidateQueries();
@@ -550,9 +539,7 @@ export default function TaskDetailPage() {
     setBusy('approve');
     setActionError(null);
     try {
-      const result = await api<ApproveResponse>('POST', `/api/tasks/${task.id}/approve`, {
-        autoStartDependents: autoStartNext && autoStartCandidates.length > 0,
-      });
+      const result = await api<ApproveResponse>('POST', `/api/tasks/${task.id}/approve`, {});
       await refresh();
       let message = diff.hasChanges ? `验收通过，改动已合入 ${task.baseBranch || project.baseBranch}。` : '验收通过，这项任务完成了。';
       if (result.started.length > 0) {
@@ -560,7 +547,7 @@ export default function TaskDetailPage() {
       }
       toast(message, 'success');
       if (result.autoStartErrors.length > 0) {
-        const note = `验收通过，但自动接力没有启动：${result.autoStartErrors.map((item) => `${item.code}（${item.message}）`).join('；')}`;
+        const note = `验收通过，但自动开工没有启动：${result.autoStartErrors.map((item) => `${item.code}（${item.message}）`).join('；')}`;
         setActionError(note);
         toast(note, 'error');
       }
@@ -776,25 +763,11 @@ export default function TaskDetailPage() {
                   : '这一轮没有文件改动；验收通过会直接标记完成。'}
               </span>
               {autoStartCandidates.length > 0 ? (
-                <label className="auto-start-option">
-                  <input
-                    type="checkbox"
-                    checked={autoStartNext}
-                    disabled={busy !== null}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      setAutoStartNext(checked);
-                      try {
-                        window.localStorage.setItem('woodland:auto-start-dependents', checked ? '1' : '0');
-                        window.localStorage.removeItem('woodland-crew:auto-start-dependents');
-                      } catch {
-                        /* preference is optional */
-                      }
-                    }}
-                  />
+                <div className="auto-start-option">
                   <span className="auto-start-copy">
-                    <strong>验收后，自动让已就绪的后继任务开工</strong>
+                    <strong>验收后会自动继续</strong>
                     <small>
+                      已就绪的后继任务会在并发名额内自动开工：
                       {autoStartCandidates
                         .map((candidate) => {
                           const assigned = agents.find((item) => item.id === candidate.assigneeAgentId);
@@ -803,7 +776,7 @@ export default function TaskDetailPage() {
                         .join('、')}
                     </small>
                   </span>
-                </label>
+                </div>
               ) : null}
             </>
           ) : null}
@@ -1012,4 +985,3 @@ export default function TaskDetailPage() {
     </div>
   );
 }
-

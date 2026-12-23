@@ -407,7 +407,6 @@ export function mapProject(r: any): Project {
     budgetCostUsd: r.budget_cost_usd ?? null,
     testCommand: r.test_command || 'npm test',
     testInstall: r.test_install || 'auto',
-    autoDispatchEnabled: Boolean(r.auto_dispatch),
     maxConcurrentRuns: Number(r.max_concurrent_runs) || 1,
     schedulerPaused: Boolean(r.scheduler_paused),
   };

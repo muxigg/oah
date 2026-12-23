@@ -269,7 +269,6 @@ const scheduleCreateSchema = z.object({
   acceptance: z.string().trim().max(12_000).optional().default(''),
   assigneeAgentId: z.string().min(1, '请选择一位同事'),
   priority: z.enum(['low', 'normal', 'high']).optional().default('normal'),
-  autoStart: z.boolean().optional().default(true),
   cadence: scheduleCadenceSchema,
   timezone: z.string().trim().max(80).optional().default(''),
 });
@@ -291,19 +290,16 @@ app.patch('/api/projects/:id/scheduling-config', (req, res) => {
   const project = requireProject(req.params.id);
   const body = parse(
     z.object({
-      autoDispatchEnabled: z.boolean().optional(),
       maxConcurrentRuns: z.number().int().min(1).max(5).optional(),
       schedulerPaused: z.boolean().optional(),
     }),
     req.body ?? {},
   );
   const next = {
-    autoDispatchEnabled: body.autoDispatchEnabled ?? project.autoDispatchEnabled,
     maxConcurrentRuns: body.maxConcurrentRuns ?? project.maxConcurrentRuns,
     schedulerPaused: body.schedulerPaused ?? project.schedulerPaused,
   };
-  db.prepare('UPDATE projects SET auto_dispatch = ?, max_concurrent_runs = ?, scheduler_paused = ? WHERE id = ?').run(
-    next.autoDispatchEnabled ? 1 : 0,
+  db.prepare('UPDATE projects SET max_concurrent_runs = ?, scheduler_paused = ? WHERE id = ?').run(
     next.maxConcurrentRuns,
     next.schedulerPaused ? 1 : 0,
     project.id,
@@ -326,8 +322,8 @@ app.post('/api/projects/:id/schedules', (req, res) => {
   const nextRunAt = nextScheduleRun(cadence, new Date());
   const timezone = body.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
   db.prepare(
-    `INSERT INTO schedules (id, project_id, name, title, brief, acceptance, assignee_agent_id, priority, auto_start, enabled, cadence, timezone, next_run_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+    `INSERT INTO schedules (id, project_id, name, title, brief, acceptance, assignee_agent_id, priority, enabled, cadence, timezone, next_run_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     project.id,
@@ -337,7 +333,6 @@ app.post('/api/projects/:id/schedules', (req, res) => {
     body.acceptance,
     assignee.id,
     body.priority,
-    body.autoStart ? 1 : 0,
     JSON.stringify(cadence),
     timezone,
     nextRunAt,
@@ -1046,7 +1041,6 @@ const taskUpdateSchema = z
   })
   .partial();
 const feedbackSchema = z.object({ message: z.string().trim().min(1, '请写下修改意见').max(12_000) });
-const approveSchema = z.object({ autoStartDependents: z.boolean().optional().default(false) });
 
 function validateDependencies(projectId: string, rawDependencies: string[], selfId?: string): string[] {
   const dependencies = [...new Set(rawDependencies)];
@@ -1108,6 +1102,7 @@ app.post('/api/projects/:id/tasks', (req, res) => {
     { taskId: id, agentId: assignee?.id ?? null, at: stamp },
   );
   broadcast('task.created', { taskId: id, projectId: project.id });
+  scheduler.dispatchReadyTasks(project.id);
   res.status(201).json(getTask(db, id));
 });
 
@@ -1249,12 +1244,11 @@ app.post('/api/tasks/:id/feedback', (req, res) => {
 
 app.post('/api/tasks/:id/approve', (req, res) => {
   requireTask(req.params.id);
-  const body = parse(approveSchema, req.body ?? {});
-  const result = manager.approveTask(req.params.id, { autoStartDependents: body.autoStartDependents });
-  scheduler.dispatchReadyTasks(result.task.projectId);
+  const result = manager.approveTask(req.params.id);
+  const dispatched = scheduler.dispatchReadyTasks(result.task.projectId);
   const delivery = syncWorkOrderForTask(db, result.task.id);
   if (delivery) broadcast('group.updated', { projectId: result.task.projectId, messageId: delivery.messageId });
-  res.json(result);
+  res.json({ task: result.task, started: dispatched.started, autoStartErrors: dispatched.errors });
 });
 
 app.post('/api/tasks/:id/archive', (req, res) => {
@@ -1478,7 +1472,7 @@ app.post('/api/agent-tools/tasks', (req, res) => {
     throw error;
   }
 
-  const created = createdIds.map((id) => getTask(db, id)!);
+  let created = createdIds.map((id) => getTask(db, id)!);
   for (const item of prepared) {
     const task = getTask(db, item.id)!;
     const dependencyCodes = item.dependencyIds.map((id) => idToCode.get(id) || id);
@@ -1493,6 +1487,8 @@ app.post('/api/agent-tools/tasks', (req, res) => {
     );
     broadcast('task.created', { taskId: task.id, projectId: project.id, byAgentId: agent.id });
   }
+  scheduler.dispatchReadyTasks(project.id);
+  created = createdIds.map((id) => getTask(db, id)!);
 
   res.status(201).json({
     tasks: created.map((task, index) => {

@@ -33,7 +33,7 @@ test('大雁的计划草案需要护林人确认后才会创建任务与定时�
         { key: 'build', title: '实现发布检查', assigneeAgentId: 'agent-b', dependsOn: ['docs'] },
       ],
       schedules: [
-        { name: '每日巡检', title: '检查发布后的指标', assignee: '阿堤', autoStart: false, cadence: { type: 'daily', time: '09:30' } },
+        { name: '每日巡检', title: '检查发布后的指标', assignee: '阿堤', cadence: { type: 'daily', time: '09:30' } },
       ],
     });
     assert.equal(draft.status, 'pending');
@@ -60,7 +60,6 @@ test('大雁的计划草案需要护林人确认后才会创建任务与定时�
     const scheduleRow = db.prepare('SELECT * FROM schedules WHERE project_id = ?').get('project-draft') as any;
     assert.equal(scheduleRow.name, '每日巡检');
     assert.equal(scheduleRow.enabled, 1);
-    assert.equal(scheduleRow.auto_start, 0);
     assert.ok(Date.parse(scheduleRow.next_run_at) > Date.now());
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM schedules').get() as any).n, 1);
     assert.throws(() => approvePlanDraft(db, draft.id), /已经处理过/);

@@ -3725,6 +3725,12 @@
   }
 }
 
+/* Always-on scheduling notices are informational, not toggles. */
+.scheduling-check.scheduling-always-on,
+.auto-start-option {
+  cursor: default;
+}
+
 /* ------------------------------ work order delivery ------------------------- */
 
 .group-workorder-card {

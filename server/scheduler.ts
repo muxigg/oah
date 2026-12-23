@@ -43,7 +43,6 @@ export function mapSchedule(row: any): Schedule {
     acceptance: row.acceptance || '',
     assigneeAgentId: row.assignee_agent_id ?? null,
     priority: (row.priority || 'normal') as Priority,
-    autoStart: Boolean(row.auto_start),
     enabled: Boolean(row.enabled),
     cadence: parseCadence(row.cadence),
     timezone: row.timezone || '',
@@ -130,8 +129,13 @@ function countReadyTasks(db: DB, projectId: string): number {
     .map(mapTask)
     .filter((task) => {
       const agent = task.assigneeAgentId ? getAgent(db, task.assigneeAgentId) : null;
-      return Boolean(agent && !agent.retiredAt) && dependenciesDone(db, task);
+      return Boolean(agent && !agent.retiredAt) && dependenciesDone(db, task) && !lastRunWasCancelled(db, task.id);
     }).length;
+}
+
+function lastRunWasCancelled(db: DB, taskId: string): boolean {
+  const last = db.prepare('SELECT status FROM runs WHERE task_id = ? ORDER BY seq DESC LIMIT 1').get(taskId) as any;
+  return last?.status === 'cancelled';
 }
 
 export function getSchedulingReport(db: DB, manager: RunManager, projectId: string, now = new Date()): SchedulingReport | null {
@@ -147,7 +151,6 @@ export function getSchedulingReport(db: DB, manager: RunManager, projectId: stri
     .all(projectId) as any[];
   return {
     config: {
-      autoDispatchEnabled: project.autoDispatchEnabled,
       maxConcurrentRuns: project.maxConcurrentRuns,
       schedulerPaused: project.schedulerPaused,
     },
@@ -228,7 +231,7 @@ export class Scheduler {
         }
       }
       for (const project of listProjects(this.db)) {
-        if (project.autoDispatchEnabled && !project.schedulerPaused) this.dispatchReadyTasks(project.id, now);
+        if (!project.schedulerPaused) this.dispatchReadyTasks(project.id, now);
       }
     } finally {
       this.ticking = false;
@@ -317,11 +320,9 @@ export class Scheduler {
     this.publish('task.created', { taskId, projectId: project.id });
     let status = 'created';
     let error = '';
-    if (schedule.autoStart) {
-      const started = this.tryStartTask(taskId, project, now, manual);
-      if (started.ok) status = 'started';
-      else error = started.reason || '未能自动开工';
-    }
+    const started = this.tryStartTask(taskId, project, now, manual);
+    if (started.ok) status = 'started';
+    else error = started.reason || '未能自动开工';
     this.finishOccurrence(occurrenceId, status, taskId, error);
     this.setScheduleLast(schedule.id, now, status, error, taskId);
     return { task: getTask(this.db, taskId), occurrence: mapScheduleOccurrence(this.db.prepare('SELECT * FROM schedule_occurrences WHERE id = ?').get(occurrenceId)) };
@@ -365,7 +366,7 @@ export class Scheduler {
 
   dispatchReadyTasks(projectId: string, now = new Date()): { started: Array<{ id: string; code: string; title: string; agentName: string }>; errors: AutoStartError[] } {
     const project = getProject(this.db, projectId);
-    if (!project || !project.autoDispatchEnabled || project.schedulerPaused) return { started: [], errors: [] };
+    if (!project || project.schedulerPaused) return { started: [], errors: [] };
     let capacity = Math.max(0, Math.max(1, project.maxConcurrentRuns) - this.manager.activeRunCountForProject(projectId));
     const started: Array<{ id: string; code: string; title: string; agentName: string }> = [];
     const errors: AutoStartError[] = [];
@@ -384,6 +385,7 @@ export class Scheduler {
       if (!dependenciesDone(this.db, task)) continue;
       const agent = task.assigneeAgentId ? getAgent(this.db, task.assigneeAgentId) : null;
       if (!agent || agent.retiredAt) continue;
+      if (lastRunWasCancelled(this.db, task.id)) continue;
       if (this.manager.activeCountForAgent(agent.id) > 0) continue;
       const result = this.tryStartTask(task.id, project, now, false);
       if (result.ok) {

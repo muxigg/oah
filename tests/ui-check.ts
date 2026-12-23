@@ -140,6 +140,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(await page.locator('.getting-started-steps > li').count(), 4);
     assert.match(await page.locator('.getting-started').innerText(), /新手路线/);
     await page.screenshot({ path: path.join(outDir, 'ui-onboarding.png'), fullPage: true });
+    const schedulerProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
+    const pausedForSetup = await fetch(`${base}/api/projects/${schedulerProject.id}/scheduling-config`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schedulerPaused: true }),
+    });
+    assert.equal(pausedForSetup.ok, true, 'pause auto-dispatch during manual UI setup');
 
     log('Hire a beaver using the rehearsal runtime');
     await page.getByRole('button', { name: '招募一位同事' }).first().click();
@@ -571,13 +578,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
         { key: 'check', title: '执行一次巡检并记录结果', assignee: draftAgent.id, dependsOn: ['docs'] },
       ],
       schedules: [
-        { name: '发布后每日巡检', title: '检查发布后的结果', assignee: draftAgent.id, autoStart: false, cadence: { type: 'daily', time: '09:30' } },
+        { name: '发布后每日巡检', title: '检查发布后的结果', assignee: draftAgent.id, cadence: { type: 'daily', time: '09:30' } },
       ],
     });
     seedDb.close();
     await page.getByRole('button', { name: '自动调度' }).click();
     await page.locator('.scheduling-panel').waitFor();
-    assert.match(await page.locator('.scheduling-panel').innerText(), /自动接力/);
+    const panelTextWhilePaused = await page.locator('.scheduling-panel').innerText();
+    assert.doesNotMatch(panelTextWhilePaused, /自动接力/);
+    assert.match(panelTextWhilePaused, /就绪任务自动开工/);
     const draftCard = page.locator('.plan-draft-card').filter({ hasText: '发布后的巡检安排' });
     await draftCard.waitFor();
     assert.match(await draftCard.innerText(), /整理发布后的巡检说明/);
@@ -585,13 +594,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.match(await draftCard.innerText(), /发布后每日巡检/);
     assert.match(await draftCard.innerText(), /每天 09:30/);
     await page.screenshot({ path: path.join(outDir, 'ui-plan-draft.png'), fullPage: true });
+    await page.getByRole('button', { name: '恢复全部调度' }).click();
+    await waitFor('scheduler resumed via UI', async () => {
+      const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
+      return report.config.schedulerPaused === false;
+    });
     await page.getByRole('button', { name: '暂停全部调度' }).click();
     await waitFor('scheduler paused via UI', async () => {
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
       return report.config.schedulerPaused === true;
     });
     await page.getByRole('button', { name: '恢复全部调度' }).click();
-    await waitFor('scheduler resumed via UI', async () => {
+    await waitFor('scheduler resumed again via UI', async () => {
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();
       return report.config.schedulerPaused === false;
     });
@@ -600,7 +614,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByLabel('任务标题').fill('界面定时巡检任务');
     await page.getByLabel('交给谁').selectOption({ index: 0 });
     await page.getByLabel('时间（本机时区）').fill('09:30');
-    await page.locator('.schedule-create-row input[type="checkbox"]').uncheck();
     await page.getByRole('button', { name: '创建定时计划' }).click();
     await waitFor('daily schedule created via UI', async () => {
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/scheduling`)).json();

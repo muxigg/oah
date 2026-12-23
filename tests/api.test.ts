@@ -144,6 +144,9 @@ test('首次启动有空数据库、八张岗位卡与运行方式探测', async
 test('可以连接 Git 仓库、招募同事、创建任务并走完一次彩排交付与验收合并', async () => {
   const project = await api('POST', '/api/projects', { name: '测试栖息地', repoPath: repo }, 201);
   assert.equal(project.baseBranch, 'main');
+  const pausedForManualTests = await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  assert.equal(pausedForManualTests.config.schedulerPaused, true);
+  assert.equal('autoDispatchEnabled' in pausedForManualTests.config, false, 'auto-dispatch is always on; there is no toggle');
   const roles = (await api('GET', '/api/roles')) as any[];
   const beaver = roles.find((r) => r.id === 'beaver');
   assert.ok(beaver);
@@ -368,54 +371,56 @@ test('协调者工具必须使用运行期令牌', async () => {
   assert.equal(fakeTestRun.status, 401);
 });
 
-test('验收时可以选择自动启动已就绪的直接后继任务', async () => {
+test('自动开工无需开关；验收后由调度器自动接续后继任务', async () => {
   const boot = await api('GET', '/api/bootstrap');
   const project = boot.projects[0];
+  assert.equal('autoDispatchEnabled' in project, false);
   const bundle = await api('GET', `/api/projects/${project.id}`);
   const beaver = bundle.agents.find((a: any) => a.name === '阿堤');
   const woodpecker = bundle.agents.find((a: any) => a.name === '小镰');
   assert.ok(beaver && woodpecker);
 
+  const scheduled = await api('GET', `/api/projects/${project.id}/scheduling`);
+  assert.equal('autoDispatchEnabled' in scheduled.config, false);
+  assert.equal(scheduled.config.schedulerPaused, true, 'the manual test fixture starts paused');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: false });
   const create = (title: string, assigneeAgentId: string, dependsOn: string[] = []) =>
     api('POST', `/api/projects/${project.id}/tasks`, { title, assigneeAgentId, dependsOn }, 201);
-  const finish = async (taskId: string) => {
-    await api('POST', `/api/tasks/${taskId}/start`, {}, 202);
-    await waitFor('任务完成', async () => {
-      const detail = await api('GET', `/api/tasks/${taskId}`);
-      return detail.task.status === 'awaiting_review' ? detail : null;
-    });
-  };
 
-  // 默认（false）：验收只结束当前任务，后继仍留在待办。
-  const manualA = await create('手动接力：前置任务', beaver.id);
-  const manualB = await create('手动接力：后继任务', woodpecker.id, [manualA.id]);
-  await finish(manualA.id);
-  const approvedOff = await api('POST', `/api/tasks/${manualA.id}/approve`, { autoStartDependents: false });
-  assert.equal(approvedOff.task.status, 'done');
-  assert.deepEqual(approvedOff.started, []);
-  assert.equal((await api('GET', `/api/tasks/${manualB.id}`)).task.status, 'todo');
-  await finish(manualB.id);
-  await api('POST', `/api/tasks/${manualB.id}/approve`, {});
-
-  // autoStartDependents=true：只启动依赖已满足的直接后继，不碰无关任务。
-  const autoA = await create('自动接力：前置任务', beaver.id);
-  const autoB = await create('自动接力：后继任务', woodpecker.id, [autoA.id]);
-  const unrelated = await create('自动接力：无关任务', beaver.id);
-  await finish(autoA.id);
-  const approvedOn = await api('POST', `/api/tasks/${autoA.id}/approve`, { autoStartDependents: true });
-  assert.equal(approvedOn.task.status, 'done');
-  assert.equal(approvedOn.started.length, 1);
-  assert.equal(approvedOn.started[0].code, autoB.code);
-  assert.equal(approvedOn.started[0].agentName, '小镰');
-  assert.deepEqual(approvedOn.autoStartErrors, []);
-  const autoBDetail = await api('GET', `/api/tasks/${autoB.id}`);
-  assert.equal(autoBDetail.runs.length, 1, 'dependent task should have started a run');
-  await waitFor('自动接力的后继任务完成', async () => {
-    const detail = await api('GET', `/api/tasks/${autoB.id}`);
+  const parent = await create('自动开工：前置任务', beaver.id);
+  assert.equal(parent.status, 'in_progress', 'an assigned ready task starts without any toggle');
+  const child = await create('自动开工：后继任务', woodpecker.id, [parent.id]);
+  assert.equal(child.status, 'todo');
+  await waitFor('自动开工的前置任务待验收', async () => {
+    const detail = await api('GET', `/api/tasks/${parent.id}`);
     return detail.task.status === 'awaiting_review' ? detail : null;
   });
-  assert.equal((await api('GET', `/api/tasks/${unrelated.id}`)).task.status, 'todo');
-  await api('POST', `/api/tasks/${autoB.id}/approve`, {});
+  const approved = await api('POST', `/api/tasks/${parent.id}/approve`, {});
+  assert.equal(approved.task.status, 'done');
+  assert.ok(approved.started.some((item: any) => item.id === child.id), 'approval dispatches the ready successor immediately');
+  await waitFor('自动开工的后继任务待验收', async () => {
+    const detail = await api('GET', `/api/tasks/${child.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal((await api('GET', `/api/tasks/${child.id}`)).task.status, 'awaiting_review', 'automatic dispatch never auto accepts');
+  await api('POST', `/api/tasks/${child.id}/approve`, {});
+
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const pausedTask = await create('暂停时不开工的任务', beaver.id);
+  assert.equal(pausedTask.status, 'todo');
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal((await api('GET', `/api/tasks/${pausedTask.id}`)).task.status, 'todo', 'paused scheduling stops automatic starts');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: false });
+  await waitFor('恢复调度后任务自动开工', async () => {
+    const detail = await api('GET', `/api/tasks/${pausedTask.id}`);
+    return detail.runs.length >= 1 ? detail : null;
+  });
+  await waitFor('恢复调度后任务待验收', async () => {
+    const detail = await api('GET', `/api/tasks/${pausedTask.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  await api('POST', `/api/tasks/${pausedTask.id}/approve`, {});
 });
 
 test('岗位有默认工具白名单与沙箱策略，修改会持久化', async () => {
@@ -958,7 +963,7 @@ test('空林地可以按需生成示例项目预览并复用同一份示例', as
   assert.ok(Array.isArray(bundle.tasks));
 });
 
-test('定时计划可立即运行，自动接力遵守暂停、并发与人工验收门禁', async () => {
+test('定时计划与自动开工遵守暂停、并发、预算与人工验收门禁', async () => {
   const scheduleRepo = path.join(tmp, 'scheduler-repo');
   fs.cpSync(path.join(root, 'examples', 'forest-notes'), scheduleRepo, { recursive: true });
   git(['init', '-q', '-b', 'main'], scheduleRepo);
@@ -972,7 +977,7 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
   const worker = await api('POST', `/api/projects/${project.id}/agents`, { roleId: beaver.id, name: '调度试工', runtime: 'demo' }, 201);
 
   const initial = await api('GET', `/api/projects/${project.id}/scheduling`);
-  assert.equal(initial.config.autoDispatchEnabled, false);
+  assert.equal('autoDispatchEnabled' in initial.config, false, 'there is no auto-dispatch toggle in the config');
   assert.equal(initial.config.maxConcurrentRuns, 1);
   assert.equal(initial.config.schedulerPaused, false);
   assert.deepEqual(initial.schedules, []);
@@ -984,11 +989,11 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
     acceptance: '留下巡检记录。',
     assigneeAgentId: worker.id,
     priority: 'high',
-    autoStart: true,
     cadence: { type: 'daily', time: '09:30' },
     timezone: 'Asia/Shanghai',
   }, 201);
   assert.equal(schedule.enabled, true);
+  assert.equal('autoStart' in schedule, false, 'scheduled tasks no longer have a separate auto-start switch');
   assert.ok(Date.parse(schedule.nextRunAt) > Date.now());
   assert.equal(schedule.cadence.type, 'daily');
 
@@ -1005,41 +1010,41 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
   assert.ok(afterRun.recentOccurrences.some((item: any) => item.scheduleId === schedule.id && item.status === 'started'));
 
   const parent = await api('POST', `/api/projects/${project.id}/tasks`, {
-    title: '自动接力的前置任务',
+    title: '自动开工的前置任务',
     assigneeAgentId: worker.id,
     priority: 'high',
   }, 201);
+  assert.equal(parent.status, 'in_progress', 'ready assigned tasks start immediately without enabling anything');
   const child = await api('POST', `/api/projects/${project.id}/tasks`, {
-    title: '自动接力的后续任务',
+    title: '自动开工的后续任务',
     assigneeAgentId: worker.id,
     priority: 'high',
     dependsOn: [parent.id],
   }, 201);
-  await api('POST', `/api/tasks/${parent.id}/start`, {}, 202);
-  await waitFor('自动接力前置任务待验收', async () => {
+  assert.equal(child.status, 'todo');
+  await waitFor('自动开工的前置任务待验收', async () => {
     const detail = await api('GET', `/api/tasks/${parent.id}`);
     return detail.task.status === 'awaiting_review' ? detail : null;
   });
 
-  const paused = await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { autoDispatchEnabled: true, maxConcurrentRuns: 1, schedulerPaused: true });
-  assert.equal(paused.config.autoDispatchEnabled, true);
+  const paused = await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { maxConcurrentRuns: 1, schedulerPaused: true });
   assert.equal(paused.config.schedulerPaused, true);
-  await api('POST', `/api/tasks/${parent.id}/approve`, { autoStartDependents: false });
+  await api('POST', `/api/tasks/${parent.id}/approve`, {});
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal((await api('GET', `/api/tasks/${child.id}`)).task.status, 'todo', 'paused schedule must not start ready successors');
+  assert.equal((await api('GET', `/api/tasks/${child.id}`)).task.status, 'todo', 'paused scheduling must not start ready successors');
 
   const unpaused = await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: false });
   assert.equal(unpaused.config.schedulerPaused, false);
-  const childStarted = await waitFor('自动接力后续任务开工', async () => {
+  const childStarted = await waitFor('自动开工的后续任务开工', async () => {
     const detail = await api('GET', `/api/tasks/${child.id}`);
     return ['in_progress', 'awaiting_review'].includes(detail.task.status) ? detail : null;
   });
   assert.ok(childStarted.runs.length >= 1);
-  await waitFor('自动接力后续任务待验收', async () => {
+  await waitFor('自动开工的后续任务待验收', async () => {
     const detail = await api('GET', `/api/tasks/${child.id}`);
     return detail.task.status === 'awaiting_review' ? detail : null;
   });
-  assert.equal((await api('GET', `/api/tasks/${child.id}`)).task.status, 'awaiting_review', 'auto dispatch must not auto approve');
+  assert.equal((await api('GET', `/api/tasks/${child.id}`)).task.status, 'awaiting_review', 'automatic dispatch must not auto approve');
 
   const usageNow = await api('GET', `/api/projects/${project.id}/usage`);
   await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: usageNow.thisMonth.runs, budgetTokens: null, budgetCostUsd: null });
@@ -1048,22 +1053,22 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
     assigneeAgentId: worker.id,
     priority: 'high',
   }, 201);
+  assert.equal(blockedTask.status, 'todo');
   const budgetReport = await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { maxConcurrentRuns: 1 });
   assert.equal(budgetReport.state.budgetBlocked, true);
   assert.match(budgetReport.state.budgetMessage, /本月运行/);
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal((await api('GET', `/api/tasks/${blockedTask.id}`)).task.status, 'todo', 'budget guard must block auto start');
-
-  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { autoDispatchEnabled: false });
+  await api('POST', `/api/tasks/${blockedTask.id}/archive`, {});
   await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: null, budgetTokens: null, budgetCostUsd: null });
+
   const intervalSchedule = await api('POST', `/api/projects/${project.id}/schedules`, {
     name: '间隔触发测试',
     title: '定时器自动创建的任务',
     assigneeAgentId: worker.id,
-    autoStart: false,
     cadence: { type: 'interval', intervalHours: 0.001 },
   }, 201);
-  const firedReport = await waitFor('定时器到点后自动创建任务', async () => {
+  const firedReport = await waitFor('定时器到点后自动创建并开工任务', async () => {
     const report = await api('GET', `/api/projects/${project.id}/scheduling`);
     const item = report.schedules.find((candidate: any) => candidate.id === intervalSchedule.id);
     return item?.lastTaskId ? report : null;
@@ -1071,8 +1076,9 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
   const firedSchedule = firedReport.schedules.find((item: any) => item.id === intervalSchedule.id);
   const firedTask = await api('GET', `/api/tasks/${firedSchedule.lastTaskId}`);
   assert.equal(firedTask.task.title, '定时器自动创建的任务');
-  assert.equal(firedTask.task.status, 'todo');
-  assert.ok(firedReport.recentOccurrences.some((item: any) => item.scheduleId === intervalSchedule.id && item.status === 'created'));
+  assert.equal(firedSchedule.lastStatus, 'started');
+  assert.ok(['in_progress', 'awaiting_review'].includes(firedTask.task.status), 'scheduled task should start automatically when capacity allows');
+  assert.ok(firedReport.recentOccurrences.some((item: any) => item.scheduleId === intervalSchedule.id && item.status === 'started'));
   await api('PATCH', `/api/schedules/${intervalSchedule.id}`, { enabled: false });
   await api('DELETE', `/api/schedules/${intervalSchedule.id}`, undefined, 204);
 
@@ -1081,5 +1087,6 @@ test('定时计划可立即运行，自动接力遵守暂停、并发与人工�
   await api('DELETE', `/api/schedules/${schedule.id}`, undefined, 204);
   const finalReport = await api('GET', `/api/projects/${project.id}/scheduling`);
   assert.equal(finalReport.schedules.length, 0);
-  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { autoDispatchEnabled: false, schedulerPaused: false });
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
 });
+

@@ -31,7 +31,6 @@ const scheduleSchema = z.object({
   assignee: z.string().trim().max(100).optional(),
   assigneeAgentId: z.string().trim().max(100).optional(),
   priority: z.enum(['low', 'normal', 'high']).optional().default('normal'),
-  autoStart: z.boolean().optional().default(true),
   cadence: cadenceSchema,
   timezone: z.string().trim().max(80).optional().default(''),
 });
@@ -131,7 +130,6 @@ function normalizeProposal(db: DB, projectId: string, input: DraftInput): { task
     acceptance: spec.acceptance,
     assigneeAgentId: resolveAssignee(db, projectId, spec.assigneeAgentId || spec.assignee, `定时计划「${spec.name}」`, true)!,
     priority: spec.priority,
-    autoStart: spec.autoStart,
     cadence: normalizeCadence(spec.cadence),
     timezone: spec.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
   }));
@@ -287,9 +285,9 @@ export function approvePlanDraft(
       const id = randomUUID();
       const nextRunAt = nextScheduleRun(schedule.cadence, now);
       db.prepare(
-        `INSERT INTO schedules (id, project_id, name, title, brief, acceptance, assignee_agent_id, priority, auto_start, enabled, cadence, timezone, next_run_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-      ).run(id, projectId, schedule.name, schedule.title, schedule.brief, schedule.acceptance, schedule.assigneeAgentId, schedule.priority, schedule.autoStart ? 1 : 0, JSON.stringify(schedule.cadence), schedule.timezone, nextRunAt, stamp, stamp);
+        `INSERT INTO schedules (id, project_id, name, title, brief, acceptance, assignee_agent_id, priority, enabled, cadence, timezone, next_run_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+      ).run(id, projectId, schedule.name, schedule.title, schedule.brief, schedule.acceptance, schedule.assigneeAgentId, schedule.priority, JSON.stringify(schedule.cadence), schedule.timezone, nextRunAt, stamp, stamp);
       appliedSchedules.push({ id, name: schedule.name, nextRunAt });
     }
     const applied: PlanDraftApplied = { tasks: appliedTasks, schedules: appliedSchedules };

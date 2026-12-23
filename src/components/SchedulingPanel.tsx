@@ -37,7 +37,6 @@ interface ScheduleForm {
   time: string;
   weekday: number;
   intervalHours: string;
-  autoStart: boolean;
 }
 
 function initialForm(agents: Agent[]): ScheduleForm {
@@ -52,7 +51,6 @@ function initialForm(agents: Agent[]): ScheduleForm {
     time: '09:00',
     weekday: 1,
     intervalHours: '4',
-    autoStart: true,
   };
 }
 
@@ -124,7 +122,6 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
           acceptance: form.acceptance,
           assigneeAgentId: form.assigneeAgentId,
           priority: form.priority,
-          autoStart: form.autoStart,
           cadence,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
         });
@@ -174,15 +171,9 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
       ) : (
         <>
           <div className="scheduling-config">
-            <label className="scheduling-check">
-              <input
-                type="checkbox"
-                checked={report.config.autoDispatchEnabled}
-                disabled={Boolean(busy)}
-                onChange={(event) => void updateConfig({ autoDispatchEnabled: event.target.checked }, event.target.checked ? '已开启自动接力。' : '已关闭自动接力。')}
-              />
-              <span><strong>自动接力</strong><small>已指派、依赖全部验收通过的任务会在名额内自动开工</small></span>
-            </label>
+            <div className="scheduling-check scheduling-always-on">
+              <span><strong>就绪任务自动开工</strong><small>已指派、依赖全部验收通过的任务会在并发名额内自动开工</small></span>
+            </div>
             <label className="scheduling-concurrency">
               <span>同时最多</span>
               <select
@@ -206,7 +197,7 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
           </div>
           <div className="scheduling-state">
             <span>正在运行 <strong>{report.state.activeRuns}</strong> / {report.config.maxConcurrentRuns}</span>
-            <span>可接力 <strong>{report.state.readyCount}</strong> 项</span>
+            <span>可自动开工 <strong>{report.state.readyCount}</strong> 项</span>
             {report.config.schedulerPaused ? <span className="is-warn">自动调度已暂停</span> : null}
             {report.state.budgetBlocked ? <span className="is-warn" title={report.state.budgetMessage}><AlertCircle size={12} /> 预算已到上限，自动开工已停</span> : null}
           </div>
@@ -249,7 +240,6 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
                             <strong>{schedule.name}：{schedule.title}</strong>
                             <small>
                               {cadenceLabel(schedule.cadence)} · {agents.find((agent) => agent.id === schedule.assigneeAgentId)?.name ?? '未知同事'}
-                              {schedule.autoStart ? ' · 创建后立即开工' : ' · 只创建任务'}
                             </small>
                           </li>
                         ))}
@@ -288,7 +278,7 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
               <label className="schedule-wide"><span>任务说明</span><textarea rows={2} placeholder="可选：补充背景和范围" value={form.brief} onChange={(event) => setForm({ ...form, brief: event.target.value })} /></label>
               <label className="schedule-wide"><span>验收标准</span><textarea rows={2} placeholder="可选：写清什么算完成" value={form.acceptance} onChange={(event) => setForm({ ...form, acceptance: event.target.value })} /></label>
               <div className="schedule-create-row">
-                <label className="scheduling-check"><input type="checkbox" checked={form.autoStart} onChange={(event) => setForm({ ...form, autoStart: event.target.checked })} /><span><strong>创建后立即开工</strong><small>仍受并发与预算限制；项目自动接力开启时，留在待办的任务也会被自动接力</small></span></label>
+                <span className="modal-actions-note">到点后自动创建任务；并发与预算允许时会立即开工。</span>
                 <button type="submit" className="btn btn-primary" disabled={Boolean(busy) || activeAgents.length === 0}>{busy === 'create' ? <LoaderCircle size={15} className="spin" /> : <CalendarClock size={15} />} 创建定时计划</button>
               </div>
             </form>

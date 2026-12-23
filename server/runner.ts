@@ -47,8 +47,6 @@ export interface AutoStartError {
 
 export interface ApproveResult {
   task: Task;
-  started: AutoStartedTask[];
-  autoStartErrors: AutoStartError[];
 }
 
 interface ActiveRun {
@@ -466,7 +464,7 @@ export class RunManager {
     return getRun(this.db, runId)!;
   }
 
-  approveTask(taskId: string, options: { autoStartDependents?: boolean; reviewedBy?: 'keeper' | 'coordinator' } = {}): ApproveResult {
+  approveTask(taskId: string, options: { reviewedBy?: 'keeper' | 'coordinator' } = {}): ApproveResult {
     const task = getTask(this.db, taskId);
     if (!task) throw new HttpError(404, '没有找到这项任务。');
     if (task.archivedAt) throw new HttpError(409, '这项任务已经归档，先在归档页恢复它。');
@@ -511,41 +509,7 @@ export class RunManager {
     );
     this.publish('task.approved', { taskId: task.id });
 
-    const started: AutoStartedTask[] = [];
-    const autoStartErrors: AutoStartError[] = [];
-    if (options.autoStartDependents) {
-      const candidates = (this.db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY code ASC').all(project.id) as any[])
-        .map(mapTask)
-        .filter(
-          (candidate) =>
-            !candidate.archivedAt && candidate.status === 'todo' && Boolean(candidate.assigneeAgentId) && candidate.dependsOn.includes(task.id),
-        );
-      for (const candidate of candidates) {
-        const dependenciesDone = candidate.dependsOn.every((dependencyId) => getTask(this.db, dependencyId)?.status === 'done');
-        if (!dependenciesDone) continue;
-        const assignedAgent = getAgent(this.db, candidate.assigneeAgentId!);
-        try {
-          const run = this.startTask(candidate.id, 'dispatch');
-          started.push({
-            id: candidate.id,
-            code: candidate.code,
-            title: candidate.title,
-            agentName: assignedAgent?.name || '一位同事',
-            runId: run.id,
-          });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          autoStartErrors.push({ id: candidate.id, code: candidate.code, title: candidate.title, message });
-          addActivity(this.db, project.id, 'fail', `「${candidate.title}」本可以自动接力，但没能开工：${message.slice(0, 160)}`, {
-            taskId: candidate.id,
-          });
-        }
-      }
-      if (started.length > 0 || autoStartErrors.length > 0) {
-        this.publish('task.auto_started', { taskId: task.id, started: started.map((item) => item.id), errors: autoStartErrors.length });
-      }
-    }
-    return { task: getTask(this.db, taskId)!, started, autoStartErrors };
+    return { task: getTask(this.db, taskId)! };
   }
 
   async shutdown(): Promise<void> {

@@ -19,7 +19,6 @@ export interface Project {
   budgetCostUsd: number | null;
   testCommand: string;
   testInstall: TestInstallMode;
-  autoDispatchEnabled: boolean;
   maxConcurrentRuns: number;
   schedulerPaused: boolean;
 }
@@ -40,7 +39,6 @@ export interface Schedule {
   acceptance: string;
   assigneeAgentId: string | null;
   priority: Priority;
-  autoStart: boolean;
   enabled: boolean;
   cadence: ScheduleCadence;
   timezone: string;
@@ -64,7 +62,6 @@ export interface ScheduleOccurrence {
 }
 
 export interface SchedulingConfig {
-  autoDispatchEnabled: boolean;
   maxConcurrentRuns: number;
   schedulerPaused: boolean;
 }
@@ -99,7 +96,6 @@ export interface PlanDraftSchedule {
   acceptance: string;
   assigneeAgentId: string;
   priority: Priority;
-  autoStart: boolean;
   cadence: ScheduleCadence;
   timezone: string;
 }
