@@ -354,9 +354,6 @@ export default function GroupRoom() {
           </div>
         </div>
         <div className="group-stage-actions">
-          <button type="button" className="btn btn-quiet group-invite-button" onClick={inviteMember}>
-            <UserPlus size={16} /> 邀请新成员
-          </button>
           <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'new-task' })}>
             <ClipboardPlus size={17} /> 发布任务
           </button>
@@ -365,8 +362,7 @@ export default function GroupRoom() {
 
       {!coordinator ? (
         <div className="group-no-coordinator">
-          <span>这个群还没有协调者，普通发言暂时没人接；邀请一位大雁进群，就能开始由它统一协调。</span>
-          <button type="button" className="btn btn-quiet" onClick={inviteMember}>邀请协调者</button>
+          <span>这个群还没有协调者，普通发言暂时没人接；在群成员卡片里点「邀请」，请一位大雁进群就能开始由它统一协调。</span>
         </div>
       ) : null}
 
@@ -394,9 +390,6 @@ export default function GroupRoom() {
                   </button>
                   <button type="button" className="group-prompt-chip" onClick={() => openDialog({ type: 'new-task' })}>
                     <ClipboardPlus size={14} /> 发布结构化任务
-                  </button>
-                  <button type="button" className="group-prompt-chip" onClick={inviteMember}>
-                    <UserPlus size={14} /> 邀请新成员
                   </button>
                 </div>
               </div>
