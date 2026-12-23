@@ -48,7 +48,7 @@ import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
 import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
-import { acceptWorkOrder, getWorkOrder, syncWorkOrderForTask } from './workOrders';
+import { acceptWorkOrder, getWorkOrder, resolveWorkOrderForNewTasks, returnWorkOrder, syncWorkOrderForTask } from './workOrders';
 import { CoordinatorChat } from './groupChatRunner';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
@@ -399,6 +399,22 @@ app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
 app.post('/api/work-orders/:id/accept', (req, res) => {
   const workOrder = acceptWorkOrder(db, req.params.id, new Date());
   broadcast('group.updated', { projectId: workOrder.projectId, workOrderId: workOrder.id });
+  res.json(workOrder);
+});
+
+app.post('/api/work-orders/:id/return', (req, res) => {
+  const body = parse(
+    z.object({
+      feedback: z.string().trim().min(1, '请写下需要返工的内容。').max(2800, '返工说明不要超过 2,800 个字。'),
+    }),
+    req.body ?? {},
+  );
+  const workOrder = returnWorkOrder(db, req.params.id, body.feedback, new Date());
+  const posted = postKeeperMessage(db, workOrder.projectId, {
+    body: `最终交付退回返工：「${workOrder.title}」\n${body.feedback}\n请按原群委托安排返工任务，修复并复验后重新交付；先不要合并主分支。`,
+  });
+  coordinatorChat.enqueueReply(workOrder.projectId, posted.message.id);
+  broadcast('group.updated', { projectId: workOrder.projectId, workOrderId: workOrder.id, messageId: posted.message.id });
   res.json(workOrder);
 });
 
@@ -1309,6 +1325,7 @@ const coordinatorTaskSchema = z.object({
 });
 
 const coordinatorBatchSchema = z.object({
+  workOrderId: z.string().trim().min(1).optional(),
   tasks: z.array(coordinatorTaskSchema).min(1, '至少创建一项任务').max(8, '一次最多创建 8 项任务'),
 });
 
@@ -1365,6 +1382,7 @@ app.get('/api/agent-tools/context', (req, res) => {
       title: task.title,
       status: task.status,
       priority: task.priority,
+      workOrderId: task.workOrderId,
       assignee: assignee ? { id: assignee.id, name: assignee.name } : null,
       dependsOn: task.dependsOn.map((id) => idToCode.get(id) || id),
       brief: task.brief,
@@ -1452,17 +1470,43 @@ app.post('/api/agent-tools/tasks', (req, res) => {
   };
   for (const item of prepared) visit(item.id);
 
+  const linkedOrder = resolveWorkOrderForNewTasks(
+    db,
+    project.id,
+    prepared.flatMap((item) => item.dependencyIds),
+    newIdSet,
+    body.workOrderId,
+  );
+
   const stamp = nowIso();
   const createdIds: string[] = [];
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (linkedOrder && linkedOrder.status !== 'active') {
+      db.prepare(
+        "UPDATE work_orders SET status = 'active', delivered_at = NULL, delivery_message_id = NULL, updated_at = ? WHERE id = ?",
+      ).run(stamp, linkedOrder.id);
+    }
     for (const item of prepared) {
       const code = nextTaskCode(db, project.id);
       const { spec, assignee } = item;
       db.prepare(
-        `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
-      ).run(item.id, project.id, code, spec.title, spec.brief, spec.acceptance, assignee?.id ?? null, spec.priority, JSON.stringify(item.dependencyIds), stamp, stamp);
+        `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, work_order_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?)`,
+      ).run(
+        item.id,
+        project.id,
+        code,
+        spec.title,
+        spec.brief,
+        spec.acceptance,
+        assignee?.id ?? null,
+        spec.priority,
+        JSON.stringify(item.dependencyIds),
+        linkedOrder?.id ?? null,
+        stamp,
+        stamp,
+      );
       idToCode.set(item.id, code);
       createdIds.push(item.id);
     }
@@ -1489,6 +1533,9 @@ app.post('/api/agent-tools/tasks', (req, res) => {
   }
   scheduler.dispatchReadyTasks(project.id);
   created = createdIds.map((id) => getTask(db, id)!);
+  if (linkedOrder) {
+    broadcast('group.updated', { projectId: project.id, workOrderId: linkedOrder.id });
+  }
 
   res.status(201).json({
     tasks: created.map((task, index) => {
@@ -1498,6 +1545,7 @@ app.post('/api/agent-tools/tasks', (req, res) => {
         code: task.code,
         title: task.title,
         status: task.status,
+        workOrderId: task.workOrderId,
         priority: task.priority,
         assignee: item.assignee ? { id: item.assignee.id, name: item.assignee.name } : null,
         dependsOn: item.dependencyIds.map((id) => idToCode.get(id) || id),
@@ -1555,6 +1603,15 @@ app.post('/api/agent-tools/tasks/:ref/accept', (req, res) => {
   const workOrder = getWorkOrder(db, task.workOrderId);
   if (!workOrder || workOrder.projectId !== project.id) throw new HttpError(409, '这项任务所属的群委托已经不存在了。');
   if (task.status !== 'awaiting_review') throw new HttpError(409, '只有群委托里待验收的子任务才能由大雁内审通过。');
+  const isFinalGate = listTaskSummaries(db, project.id)
+    .filter((item) => item.workOrderId === workOrder.id && item.id !== task.id)
+    .every((item) => item.status === 'done');
+  if (isFinalGate && /交付结论\s*[：:]\s*需修改/.test(task.latestRun?.summary || '')) {
+    throw new HttpError(
+      409,
+      '这是最后一项待内审子任务，且交付结论为「需修改」，不能内审通过或发最终交付。请让任务留在待验收，按原群委托安排返工任务后再复验。',
+    );
+  }
   const result = manager.approveTask(task.id, { reviewedBy: 'coordinator' });
   scheduler.dispatchReadyTasks(project.id);
   const delivery = syncWorkOrderForTask(db, task.id);
@@ -1657,6 +1714,12 @@ const server = app.listen(listenPort, '127.0.0.1', () => {
 
 if (process.env.OAH_BACKUP_AUTO !== '0') startDailyBackupSchedule(db, dir);
 scheduler.start();
+try {
+  const recoveredReviews = coordinatorChat.recoverPendingWorkOrderReviews();
+  if (recoveredReviews > 0) console.log(`[woodland] 已恢复 ${recoveredReviews} 项待内审的群委托任务。`);
+} catch (error) {
+  console.error('[woodland] 恢复待内审任务失败', error);
+}
 
 server.on('error', (error: any) => {
   if (error?.code === 'EADDRINUSE') {

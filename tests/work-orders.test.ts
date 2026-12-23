@@ -6,7 +6,7 @@ import path from 'node:path';
 import { openDatabase, nowIso, listTaskSummaries } from '../server/db';
 import { seedBuiltinRoles } from '../server/seed';
 import { approvePlanDraft, createPlanDraft } from '../server/planDrafts';
-import { acceptWorkOrder, listWorkOrders, syncWorkOrderForTask } from '../server/workOrders';
+import { acceptWorkOrder, listWorkOrders, resolveWorkOrderForNewTasks, returnWorkOrder, syncWorkOrderForTask } from '../server/workOrders';
 import { listGroupChat } from '../server/groupChat';
 
 function fixture() {
@@ -90,6 +90,68 @@ test('只有定时计划的草案不会凭空创建群委托', () => {
     assert.equal(approved.workOrderId, null);
     assert.equal(listWorkOrders(db, 'project-order').length, 0);
     assert.equal(approved.applied.schedules.length, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('最终交付可以退回返工，返工任务能按依赖解析回原群委托', () => {
+  const { dir, db } = fixture();
+  try {
+    const draft = createPlanDraft(db, 'project-order', 'agent-goose', {
+      title: '返工测试群委托',
+      tasks: [
+        { key: 'build', title: '先做一版', assignee: '阿堤' },
+        { key: 'verify', title: '做验收', assignee: '阿堤', dependsOn: ['build'] },
+      ],
+    });
+    const approved = approvePlanDraft(db, draft.id);
+    const orderId = approved.workOrderId!;
+    const tasks = listTaskSummaries(db, 'project-order').sort((a, b) => a.code.localeCompare(b.code));
+    for (const task of tasks) {
+      db.prepare("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?").run(nowIso(), task.id);
+    }
+    const delivered = syncWorkOrderForTask(db, tasks[1].id);
+    assert.ok(delivered);
+
+    const returned = returnWorkOrder(db, orderId, '验收走查发现还有 4 个缺陷。');
+    assert.equal(returned.status, 'rework');
+    assert.equal(returned.deliveredAt, null);
+    assert.equal(returned.deliveryMessageId, null);
+    assert.throws(() => acceptWorkOrder(db, orderId), /已退回返工/);
+    assert.ok(
+      listGroupChat(db, 'project-order').messages.some((message) => message.id === delivered?.messageId),
+      'the old delivery card stays in history but is no longer current',
+    );
+
+    const inferred = resolveWorkOrderForNewTasks(db, 'project-order', [tasks[0].id], new Set(['new-rework-task']));
+    assert.equal(inferred?.id, orderId, 'a task depending on a work-order task is rework for the same order');
+    assert.throws(
+      () => resolveWorkOrderForNewTasks(db, 'project-order', [tasks[0].id], new Set(['new-rework-task']), 'missing-order'),
+      /不在这个项目里/,
+    );
+
+    db.prepare("UPDATE work_orders SET status = 'active', updated_at = ? WHERE id = ?").run(nowIso(), orderId);
+    const reworkTaskId = 'rework-task';
+    const stamp = nowIso();
+    db.prepare(
+      `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, priority, status, depends_on, work_order_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '', '', 'high', 'done', ?, ?, ?, ?)`,
+    ).run(reworkTaskId, 'project-order', 'T-003', '修复验收缺陷', JSON.stringify([tasks[1].id]), orderId, stamp, stamp);
+    const redelivered = syncWorkOrderForTask(db, reworkTaskId);
+    assert.ok(redelivered);
+    assert.notEqual(redelivered?.messageId, delivered?.messageId, 'a new delivery gets a new card');
+    assert.equal(redelivered?.workOrder.status, 'delivered');
+    assert.equal(redelivered?.workOrder.deliveryMessageId, redelivered?.messageId);
+
+    const accepted = acceptWorkOrder(db, orderId);
+    assert.equal(accepted.status, 'accepted');
+    assert.throws(() => returnWorkOrder(db, orderId, '已经验收后不能再退回'), /已经验收通过/);
+    assert.throws(
+      () => resolveWorkOrderForNewTasks(db, 'project-order', [tasks[0].id], new Set(['new-task'])),
+      /已经最终验收/,
+    );
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

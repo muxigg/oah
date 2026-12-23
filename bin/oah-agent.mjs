@@ -29,6 +29,7 @@ function usage(exitCode = 0) {
     '',
     '说明：',
     '  - dependsOn 可填现有任务编号（如 T-004）或同一批任务的 key。',
+    '  - 返工已交付的群委托：用 create-tasks，至少一项 dependsOn 填原群委托里的任务编号；系统会自动把整批挂回原群委托、复用集成分支并重新开启自动内审。',
     '  - 也可以用 --brief-file / --acceptance-file 指定 UTF-8 文本文件。',
     '  - 只能创建待办任务并指派同事；accept-task 只用于群委托内等待内审的子任务，改动只进集成分支，主分支仍由护林人最终验收。',
     '  - propose-plan 只会提交草案，护林人确认前不会创建任务，也不会启用定时计划。',
@@ -175,9 +176,12 @@ async function main() {
       console.error('JSON 应为 { "tasks": [...] } 或非空任务数组。');
       process.exit(2);
     }
-    const result = await api('POST', '/api/agent-tools/tasks', { tasks });
+    const result = await api('POST', '/api/agent-tools/tasks', {
+      tasks,
+      ...(!Array.isArray(parsed) && parsed?.workOrderId ? { workOrderId: parsed.workOrderId } : {}),
+    });
     for (const created of result.tasks) {
-      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}`);
+      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}${created.workOrderId ? '｜已挂回群委托' : ''}`);
     }
     return;
   }

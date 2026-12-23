@@ -80,7 +80,7 @@ export default function GroupRoom() {
     .filter((task) => task.status === 'in_progress' || task.status === 'todo')
     .sort((a, b) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || a.code.localeCompare(b.code))
     .slice(0, 3);
-  const activeOrders = (chat.data?.workOrders ?? []).filter((order) => order.status === 'active');
+  const activeOrders = (chat.data?.workOrders ?? []).filter((order) => order.status === 'active' || order.status === 'rework');
   const pendingActionCount = pending.length + pendingPlans.length + awaitingTasks.length;
   const thisMonth = usage.data?.thisMonth;
 
@@ -194,6 +194,26 @@ export default function GroupRoom() {
     }
   }
 
+  async function returnDelivery(orderId: string) {
+    if (busy) return;
+    const feedback = window.prompt('请写下哪些地方需要返工（会发给大雁安排修复）：', '');
+    if (feedback === null) return;
+    if (!feedback.trim()) {
+      toast('请写明需要返工的内容。', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('POST', `/api/work-orders/${orderId}/return`, { feedback });
+      await refresh();
+      toast('已退回返工，大雁会安排修复。', 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function insertMention(agent: Agent) {
     setDraft((current) => current.replace(/@([^\s@]*)$/, '') + `@${agent.name} `);
     setReplyId(null);
@@ -297,15 +317,18 @@ export default function GroupRoom() {
     const orderTasks = allTasks.filter((task) => task.workOrderId === order.id);
     const lead = order.leadAgentId ? agentById.get(order.leadAgentId) : null;
     const leadRole = lead ? roleForAgent(lead, roles) : null;
+    const isCurrentDelivery = message.id === order.deliveryMessageId;
+    const isDelivered = isCurrentDelivery && order.status === 'delivered';
+    const isAccepted = isCurrentDelivery && order.status === 'accepted';
     return (
-      <div className={`group-workorder-card ${order.status === 'accepted' ? 'is-accepted' : 'is-delivered'}`}>
+      <div className={`group-workorder-card ${isAccepted ? 'is-accepted' : isDelivered ? 'is-delivered' : 'is-returned'}`}>
         <div className="group-message-meta">
           {lead && leadRole ? <AnimalPortrait species={leadRole.species} size={28} decorative /> : null}
           <strong>{order.leadAgentName}</strong>
           <span>{leadRole?.title ?? '协调者'} · 群委托最终交付</span>
           <time dateTime={message.createdAt}>{timeAgo(message.createdAt)}</time>
         </div>
-        <div className="group-workorder-kicker">FINAL DELIVERY · 群委托最终交付</div>
+        <div className="group-workorder-kicker">{isCurrentDelivery ? 'FINAL DELIVERY · 群委托最终交付' : 'HISTORICAL DELIVERY · 已退回返工的交付'}</div>
         <h3>{order.title}</h3>
         {order.summary ? <p className="group-workorder-summary">{order.summary}</p> : null}
         <p className="group-workorder-body">{message.body}</p>
@@ -316,15 +339,20 @@ export default function GroupRoom() {
             </Link>
           ))}
         </div>
-        {order.status === 'delivered' ? (
+        {isDelivered ? (
           <div className="group-workorder-actions">
-            <span>子任务都已验收，等你确认这次群委托的最终交付。</span>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmDelivery(order.id)}>
-              {busy ? <LoaderCircle size={14} className="spin" /> : null} 确认最终交付
-            </button>
+            <span>请先核对测试与验收结论；还有未修问题就退回返工，确认无误后再最终验收。</span>
+            <div className="group-workorder-action-buttons">
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void returnDelivery(order.id)}>退回返工</button>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmDelivery(order.id)}>
+                {busy ? <LoaderCircle size={14} className="spin" /> : null} 确认最终交付
+              </button>
+            </div>
           </div>
-        ) : (
+        ) : isAccepted ? (
           <div className="group-workorder-done">已确认验收{order.acceptedAt ? ` · ${timeAgo(order.acceptedAt)}` : ''}</div>
+        ) : (
+          <div className="group-workorder-done">这次交付已退回返工，等待修复后的新交付。</div>
         )}
       </div>
     );

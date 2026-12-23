@@ -97,6 +97,31 @@ export class CoordinatorChat {
     return id;
   }
 
+  /**
+   * After a restart (or after a task was linked back to an existing work order),
+   * there can be awaiting-review subtasks without a queued review turn. Resume
+   * those reviews instead of leaving a rework chain stuck at awaiting_review.
+   */
+  recoverPendingWorkOrderReviews(now = new Date()): number {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id FROM tasks t
+         JOIN work_orders w ON w.id = t.work_order_id
+         WHERE t.status = 'awaiting_review' AND t.archived_at IS NULL AND w.status = 'active'
+           AND NOT EXISTS (
+             SELECT 1 FROM chat_turns c
+             WHERE c.task_id = t.id AND c.kind = 'review' AND c.status IN ('queued', 'running')
+           )
+         ORDER BY t.created_at ASC, t.rowid ASC`,
+      )
+      .all() as Array<{ id: string }>;
+    let queued = 0;
+    for (const row of rows) {
+      if (this.enqueueWorkOrderReview(row.id, now)) queued += 1;
+    }
+    return queued;
+  }
+
   private findCoordinator(projectId: string): Agent | null {
     for (const agent of listActiveAgents(this.db, projectId)) {
       const role = getRole(this.db, agent.roleId);

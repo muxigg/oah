@@ -182,7 +182,7 @@ export interface WorkOrder {
   projectId: string;
   title: string;
   summary: string;
-  status: 'active' | 'delivered' | 'accepted';
+  status: 'active' | 'rework' | 'delivered' | 'accepted';
   leadAgentId: string | null;
   leadAgentName: string;
   createdFromDraftId: string | null;

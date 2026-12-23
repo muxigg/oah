@@ -126,6 +126,29 @@ test('群委托子任务待验收时自动排队内审；尚未通过时保留�
   }
 });
 
+test('重启恢复会为挂起的待验收群委托任务补排队内审', async () => {
+  const { dir, db } = fixture();
+  try {
+    const draft = createPlanDraft(db, 'project-chat-run', 'agent-goose', {
+      title: '恢复内审测试',
+      tasks: [{ title: '已交付但还没有内审轮次', assignee: '阿堤' }],
+    });
+    const approved = approvePlanDraft(db, draft.id);
+    const task = listTaskSummaries(db, 'project-chat-run').find((item) => item.workOrderId === approved.workOrderId)!;
+    db.prepare("UPDATE tasks SET status = 'awaiting_review', updated_at = ? WHERE id = ?").run(nowIso(), task.id);
+    const chat = new CoordinatorChat(db, dir, () => {});
+    assert.equal(chat.recoverPendingWorkOrderReviews(), 1);
+    await until(() => !chat.isReplying('project-chat-run'));
+    const review = db.prepare("SELECT * FROM chat_turns WHERE task_id = ? AND kind = 'review'").get(task.id) as any;
+    assert.ok(review);
+    assert.equal(review.work_order_id, approved.workOrderId);
+    assert.equal(review.status, 'succeeded');
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('内审 prompt 会列出验收标准、交付摘要、差异和谨慎通过规则', () => {
   const { dir, db } = fixture();
   try {
@@ -151,6 +174,8 @@ test('内审 prompt 会列出验收标准、交付摘要、差异和谨慎通过
     assert.match(prompt, /已经验证全部接口/);
     assert.match(prompt, new RegExp(`accept-task ${task.code}`));
     assert.match(prompt, /如果未达标或证据不足：不要调用 accept-task/);
+    assert.match(prompt, /最终门禁/);
+    assert.match(prompt, /一旦你 accept-task，系统会自动发出最终交付卡/);
     assert.match(prompt, /主分支仍由护林人在最终交付时验收/);
   } finally {
     db.close();

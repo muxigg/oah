@@ -3747,6 +3747,13 @@
   background: rgba(238, 240, 223, 0.42);
 }
 
+.group-workorder-card.is-returned {
+  border-color: rgba(130, 99, 60, 0.28);
+  border-style: dashed;
+  background: rgba(246, 240, 225, 0.42);
+  opacity: 0.78;
+}
+
 .group-workorder-kicker {
   margin-top: 2px;
   color: var(--moss);
@@ -3832,6 +3839,14 @@
 .group-workorder-actions .btn {
   padding: 7px 11px;
   font-size: 10.5px;
+}
+
+.group-workorder-action-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .group-workorder-done {
