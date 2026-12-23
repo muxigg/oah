@@ -11,9 +11,10 @@ import {
   ShieldCheck,
   ShieldAlert,
   Sparkles,
+  Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import type { AgentDetail, Role, RuntimeId, RuntimeInfo, Task, TaskStatus } from '../../shared/types';
+import type { AgentDetail, Bootstrap, Role, RuntimeId, RuntimeInfo, Task, TaskStatus } from '../../shared/types';
 import { BUILTIN_SPECIES_ORDER, EXTENDED_SPECIES_ORDER, SPECIES, isSpeciesId, type SpeciesId } from '../../shared/species';
 import {
   SANDBOX_OPTIONS,
@@ -180,6 +181,105 @@ function AddProjectDialog() {
           <button type="submit" className="btn btn-primary" disabled={pending}>
             {pending ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
             把栖息地安在这里
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeleteProjectDialog({ projectId }: { projectId: string }) {
+  const { currentProjectId, setCurrentProjectId, closeDialog, toast } = useUi();
+  const bootstrap = useBootstrap();
+  const bundle = useProjectBundle(projectId);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [confirmName, setConfirmName] = useState('');
+  const { pending, error, run } = useSubmit();
+  const project = bootstrap.data?.projects.find((item) => item.id === projectId);
+  if (!project) return null;
+  const projectName = project.name;
+  const openTasks = (bundle.data?.tasks ?? []).filter((task) => task.status !== 'done');
+  const running = openTasks.filter((task) => task.status === 'in_progress').length;
+  const awaiting = openTasks.filter((task) => task.status === 'awaiting_review').length;
+  const blocked = running > 0 || awaiting > 0;
+  const canDelete = confirmName.trim() === project.name && !pending && !blocked;
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!canDelete) return;
+    await run(async () => {
+      await api('DELETE', `/api/projects/${projectId}`, { confirmName: confirmName.trim() });
+      const remaining = (bootstrap.data?.projects ?? []).filter((item) => item.id !== projectId);
+      // Update the cached project list before clearing the selection; otherwise
+      // the app's "pick the first project" effect can briefly reselect the one
+      // that was just deleted and trigger 404 requests.
+      queryClient.setQueryData<Bootstrap>(['bootstrap'], (previous) =>
+        previous ? { ...previous, projects: previous.projects.filter((item) => item.id !== projectId) } : previous,
+      );
+      if (currentProjectId === projectId) {
+        if (remaining.length > 0) setCurrentProjectId(remaining[0].id);
+        else setCurrentProjectId(null);
+        navigate('/');
+      }
+      closeDialog();
+      toast(`栖息地「${projectName}」已从林地删除。`, 'success');
+      // Let the route switch off the deleted project before refetching queries.
+      window.setTimeout(() => void queryClient.invalidateQueries(), 0);
+    });
+  }
+
+  return (
+    <Modal
+      title={`删除栖息地「${project.name}」？`}
+      eyebrow="DELETE THIS HABITAT"
+      description="这个操作会从林地里移除整片栖息地，确认前请看清会删掉什么。"
+      onClose={closeDialog}
+      width="sm"
+      accent="var(--rust)"
+    >
+      <form className="form-stack" onSubmit={handleSubmit}>
+        <div className="form-callout form-callout-danger">
+          <TriangleAlert size={18} />
+          <div>
+            <p><strong>会删除</strong>：这个栖息地的群聊、任务、成员、运行记录、账本、定时计划、待确认草案和自动生成的工作树。</p>
+            <p>删除后不能从林地里恢复，只能从备份恢复。</p>
+          </div>
+        </div>
+        <div className="form-callout form-callout-quiet">
+          <ShieldCheck size={18} />
+          <p><strong>不会删除</strong>：你的 Git 仓库本身、已经提交或合并的代码，以及已有的备份。仓库里的历史分支和提交会保留。</p>
+        </div>
+        {blocked ? (
+          <div className="form-error" role="alert">
+            {running > 0 ? '还有同事正在处理任务。' : ''}
+            {awaiting > 0 ? `还有 ${awaiting} 项任务在等验收。` : ''}
+            请先等任务结束、验收或叫停，再回来删除。
+          </div>
+        ) : openTasks.length > 0 ? (
+          <div className="form-callout form-callout-quiet">
+            <TriangleAlert size={18} />
+            <p>还有 {openTasks.length} 项没完成的任务，会一起被删除。</p>
+          </div>
+        ) : null}
+        <label className="field">
+          <span className="field-label">输入栖息地名字确认</span>
+          <input
+            className="field-input"
+            value={confirmName}
+            onChange={(event) => setConfirmName(event.target.value)}
+            placeholder={project.name}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className="field-hint">请输入「{project.name}」，确认你删的是这一片。</span>
+        </label>
+        <FormError message={error} />
+        <div className="modal-actions">
+          <button type="button" className="btn btn-quiet" onClick={closeDialog}>先不删了</button>
+          <button type="submit" className="btn btn-danger" disabled={!canDelete}>
+            {pending ? <LoaderCircle size={16} className="spin" /> : <Trash2 size={16} />}
+            永久删除这个栖息地
           </button>
         </div>
       </form>
@@ -1236,6 +1336,8 @@ export function DialogHost() {
   switch (dialog.type) {
     case 'add-project':
       return <AddProjectDialog key="add-project" />;
+    case 'delete-project':
+      return <DeleteProjectDialog key={`delete-project-${dialog.projectId}`} projectId={dialog.projectId} />;
     case 'hire':
       return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}-${dialog.invite ? 'invite' : 'hire'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} invite={dialog.invite} />;
     case 'new-task':

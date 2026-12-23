@@ -1107,3 +1107,44 @@ test('定时计划与自动开工遵守暂停、并发、预算与人工验收�
   assert.equal(finalReport.schedules.length, 0);
   await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
 });
+
+test('可以删除栖息地：运行或待验收时拦截，确认后清理应用数据但保留 Git 仓库', async () => {
+  const deleteRepo = path.join(tmp, 'delete-project-repo');
+  fs.cpSync(path.join(root, 'examples', 'forest-notes'), deleteRepo, { recursive: true });
+  git(['init', '-q', '-b', 'main'], deleteRepo);
+  git(['config', 'user.email', 'test@woodland.local'], deleteRepo);
+  git(['config', 'user.name', 'Woodland Test'], deleteRepo);
+  git(['add', '.'], deleteRepo);
+  git(['commit', '-q', '-m', 'init: delete fixture'], deleteRepo);
+
+  const project = await api('POST', '/api/projects', { name: '删除测试栖息地', repoPath: deleteRepo }, 201);
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const roles = await api('GET', '/api/roles');
+  const beaver = roles.find((role: any) => role.id === 'beaver');
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, { roleId: beaver.id, name: '删除测试同事', runtime: 'demo' }, 201);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, { title: '删除测试任务', assigneeAgentId: agent.id }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  const busy = await api('DELETE', `/api/projects/${project.id}`, { confirmName: '删除测试栖息地' }, 409);
+  assert.match(busy.error, /正在处理任务|在等验收/);
+  const finished = await waitFor('删除测试任务待验收', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  const waiting = await api('DELETE', `/api/projects/${project.id}`, { confirmName: '删除测试栖息地' }, 409);
+  assert.match(waiting.error, /在等验收/);
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+
+  const wrongName = await api('DELETE', `/api/projects/${project.id}`, { confirmName: '不是这个名字' }, 400);
+  assert.match(wrongName.error, /不一致/);
+  const removed = await api('DELETE', `/api/projects/${project.id}`, { confirmName: '删除测试栖息地' });
+  assert.equal(removed.id, project.id);
+  assert.equal(removed.name, '删除测试栖息地');
+  assert.equal(fs.existsSync(finished.task.worktreePath), false, 'generated worktree should be removed');
+  assert.equal(fs.existsSync(deleteRepo), true, 'the actual Git repository must survive');
+  assert.equal(git(['status', '--porcelain'], deleteRepo), '', 'the repository should stay clean');
+  assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD'], deleteRepo), 'main');
+  const boot = await api('GET', '/api/bootstrap');
+  assert.equal(boot.projects.some((item: any) => item.id === project.id), false, 'the habitat disappears from the sidebar data');
+  await api('GET', `/api/projects/${project.id}`, undefined, 404);
+  await api('GET', `/api/tasks/${task.id}`, undefined, 404);
+});

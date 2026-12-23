@@ -92,10 +92,11 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounter = useRef(0);
 
-  const setCurrentProjectId = useCallback((id: string) => {
+  const setCurrentProjectId = useCallback((id: string | null) => {
     setCurrentProjectIdState(id);
     try {
-      window.localStorage.setItem(STORAGE_KEY, id);
+      if (id) window.localStorage.setItem(STORAGE_KEY, id);
+      else window.localStorage.removeItem(STORAGE_KEY);
       window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       /* private mode, not essential */

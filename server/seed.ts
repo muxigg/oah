@@ -204,6 +204,7 @@ function createDemoProject(db: DB, dir: string): string | null {
 /** First-run convenience: a real git repository with a tiny project to play with. */
 export function ensureDemoProject(db: DB, dir: string): void {
   if (!seedDemoEnabled()) return;
+  if (fs.existsSync(path.join(dir, '.demo-dismissed'))) return;
   if (listProjects(db).length > 0) return;
   createDemoProject(db, dir);
 }

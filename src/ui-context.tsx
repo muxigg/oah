@@ -6,6 +6,7 @@ export type DialogState =
   | { type: 'edit-task'; taskId: string }
   | { type: 'hire'; roleId?: string; runtimeId?: RuntimeId; invite?: boolean }
   | { type: 'add-project' }
+  | { type: 'delete-project'; projectId: string }
   | { type: 'edit-role'; roleId: string }
   | { type: 'new-role' }
   | { type: 'edit-agent'; agentId: string }
@@ -19,7 +20,7 @@ export interface ToastItem {
 
 export interface UiContextValue {
   currentProjectId: string | null;
-  setCurrentProjectId: (id: string) => void;
+  setCurrentProjectId: (id: string | null) => void;
   dialog: DialogState;
   openDialog: (dialog: Exclude<DialogState, null>) => void;
   closeDialog: () => void;

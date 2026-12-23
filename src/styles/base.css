@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    林地 · Woodland
    A field-journal interface for a small, local crew of agents.
    ========================================================================== */
@@ -259,6 +259,23 @@ svg {
   border-color: rgba(35, 50, 38, 0.4);
   background: var(--paper-2);
   transform: translateY(-1px);
+}
+
+.btn-danger {
+  color: #f8efdd;
+  background: var(--rust);
+  box-shadow:
+    0 14px 24px -16px rgba(70, 26, 17, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #973f2c;
+  transform: translateY(-1px);
+}
+
+.btn-danger:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .btn-large {
@@ -650,4 +667,3 @@ svg {
   font-weight: 600;
   white-space: nowrap;
 }
-

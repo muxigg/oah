@@ -760,6 +760,34 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.waitForURL(`${base}/tasks`);
     await page.locator('.group-tabs').waitFor();
 
+    log('Delete the habitat from the sidebar hover confirmation');
+    const habitatRow = page.locator('.project-row').filter({ hasText: '界面验收林地' }).first();
+    await habitatRow.hover();
+    const deleteHabitatButton = page.getByRole('button', { name: '删除栖息地 界面验收林地' });
+    await page.waitForTimeout(250);
+    assert.equal(await deleteHabitatButton.evaluate((element) => getComputedStyle(element).pointerEvents), 'auto');
+    assert.equal(await deleteHabitatButton.evaluate((element) => getComputedStyle(element).opacity), '1');
+    await deleteHabitatButton.click();
+    const deleteDialog = page.getByRole('dialog');
+    await deleteDialog.waitFor();
+    assert.match(await deleteDialog.innerText(), /删除栖息地「界面验收林地」？/);
+    const confirmName = deleteDialog.getByLabel('输入栖息地名字确认');
+    const deleteConfirm = deleteDialog.getByRole('button', { name: '永久删除这个栖息地' });
+    assert.equal(await deleteConfirm.isDisabled(), true);
+    await confirmName.fill('不是这个名字');
+    assert.equal(await deleteConfirm.isDisabled(), true);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(outDir, 'ui-delete-habitat.png'), fullPage: true });
+    await confirmName.fill('界面验收林地');
+    assert.equal(await deleteConfirm.isDisabled(), false);
+    await deleteConfirm.click();
+    await waitFor('habitat deleted', async () => {
+      const state = await (await fetch(`${base}/api/bootstrap`)).json();
+      return state.projects.length === 0;
+    });
+    await deleteDialog.waitFor({ state: 'detached' });
+    await page.locator('.empty-habitat').waitFor();
+
     if (browserErrors.length) throw new Error(`Browser console errors:\n${browserErrors.join('\n')}`);
     console.log('\n✓ UI walkthrough passed: project → hire → task → live review log → checklist & inline comments → feedback → merge → custom roles (including fox) → role edit → runtime manager & Claude hire → retire/reinvite → test settings & worktree cleanup → backup restore → diagnostics.');
   } catch (error) {

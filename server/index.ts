@@ -44,6 +44,7 @@ import {
   startDailyBackupSchedule,
 } from './backups';
 import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
+import { deleteProjectData } from './projectDeletion';
 import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
 import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
@@ -231,6 +232,17 @@ app.get('/api/projects/:id', (req, res) => {
     activity: listActivity(db, project.id, 30),
   };
   res.json(bundle);
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  const project = requireProject(req.params.id);
+  const body = parse(z.object({ confirmName: z.string() }), req.body ?? {});
+  if (body.confirmName.trim() !== project.name) {
+    throw new HttpError(400, '输入的名字和这个栖息地的名字不一致。');
+  }
+  const result = deleteProjectData(db, project, dir);
+  broadcast('project.deleted', { projectId: project.id });
+  res.json(result);
 });
 
 const testSettingsSchema = z.object({

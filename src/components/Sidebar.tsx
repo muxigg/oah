@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, DatabaseBackup, Plug, Plus, Settings2, TreePine } from 'lucide-react';
+import { Activity, BookOpen, DatabaseBackup, Plug, Plus, Settings2, Trash2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
@@ -96,7 +96,7 @@ export function Sidebar() {
               {projects.map((p) => {
                 const active = p.id === currentProjectId;
                 return (
-                  <li key={p.id}>
+                  <li key={p.id} className={`project-row ${active ? 'is-active' : ''}`}>
                     <button
                       type="button"
                       className={`project-item ${active ? 'is-active' : ''}`}
@@ -111,6 +111,15 @@ export function Sidebar() {
                       <span className="project-name">{p.name}</span>
                       {p.isDemo ? <span className="project-demo">示例</span> : null}
                       <span className="project-open">{p.openCount > 0 ? `${p.openCount} 项在途` : '安静'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="project-delete"
+                      aria-label={`删除栖息地 ${p.name}`}
+                      title="删除栖息地"
+                      onClick={() => openDialog({ type: 'delete-project', projectId: p.id })}
+                    >
+                      <Trash2 size={14} />
                     </button>
                   </li>
                 );
