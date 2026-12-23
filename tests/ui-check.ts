@@ -701,7 +701,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       const report = await (await fetch(`${base}/api/projects/${scheduleProject.id}/group-chat`)).json();
       return report.messages.some((message: any) => message.authorType === 'agent' && message.kind === 'text' && message.authorAgentId === chatCoordinatorId);
     });
-    await page.locator('.group-message.from-agent').filter({ hasText: '彩排交付完成' }).waitFor();
+    await page.locator('.group-message.from-agent:not(.is-task-update)').filter({ hasText: '彩排交付完成' }).waitFor();
+    const workerNotes = page.locator('.group-message.from-agent.is-task-update');
+    assert.ok((await workerNotes.count()) >= 2, 'the task assignee speaks when accepting and finishing a task');
+    assert.match(await workerNotes.first().innerText(), /阿试/);
+    assert.match(await workerNotes.first().innerText(), /接下了/);
+    await page.locator('.group-message.from-agent.is-task-update').filter({ hasText: '我完成了 T-001' }).first().waitFor();
 
     await page.getByLabel('群消息').fill('@');
     const mentionOption = page.locator('.group-mention-menu button').filter({ hasText: chatAgent.name }).first();

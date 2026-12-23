@@ -134,7 +134,7 @@ export interface PlanDraft {
   applied: PlanDraftApplied | null;
 }
 
-export type GroupMessageKind = 'text' | 'task' | 'confirmation' | 'delivery' | 'system';
+export type GroupMessageKind = 'text' | 'task' | 'task_update' | 'confirmation' | 'delivery' | 'system';
 
 export interface GroupMessage {
   id: string;

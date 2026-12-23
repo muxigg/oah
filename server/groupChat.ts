@@ -226,3 +226,23 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
   ).run(messageId, projectId, body, JSON.stringify(mentionIds), stamp);
   return { message: getGroupMessage(db, messageId)!, routedTo: 'coordinator' };
 }
+
+/**
+ * A task assignee speaking in the group. These progress notes belong to the
+ * worker, not the coordinator: the coordinator remains the only author of
+ * final delivery cards.
+ */
+export function postAgentTaskUpdate(
+  db: DB,
+  input: { projectId: string; agentId: string; taskId: string; workOrderId?: string | null; body: string },
+  now = new Date(),
+): GroupMessage {
+  const body = input.body.trim();
+  if (!body) throw new HttpError(400, '群里的话不能是空的。');
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO group_messages (id, project_id, author_type, author_agent_id, kind, body, mentions, task_id, work_order_id, created_at)
+     VALUES (?, ?, 'agent', ?, 'task_update', ?, '[]', ?, ?, ?)`,
+  ).run(id, input.projectId, input.agentId, body, input.taskId, input.workOrderId ?? null, now.toISOString());
+  return getGroupMessage(db, id)!;
+}

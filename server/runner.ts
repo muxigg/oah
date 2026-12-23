@@ -16,6 +16,7 @@ import {
 import { HttpError } from './errors';
 import { commitWorktree, ensureWorktree, getBranchSha, mergeTask, mergeTaskIntoIntegration, type WorkOrderWorkspace } from './git';
 import { buildRunPrompt } from './prompt';
+import { listGroupChat, postAgentTaskUpdate } from './groupChat';
 import { runtimeMeta, startAgentRun, type AgentRunHandle, type AgentRunOutcome } from './runtimes';
 import { maxConcurrent, port, runTimeoutMs } from './config';
 import { ensureWorktreeSandboxAcl } from './windowsAcl';
@@ -121,6 +122,22 @@ export class RunManager {
     return this.tokens.get(token) ?? null;
   }
 
+  private announceTask(task: Task, agentId: string, body: string): void {
+    try {
+      const message = postAgentTaskUpdate(this.db, {
+        projectId: task.projectId,
+        agentId,
+        taskId: task.id,
+        workOrderId: task.workOrderId,
+        body,
+      });
+      this.publish('group.updated', { projectId: task.projectId, taskId: task.id, messageId: message.id });
+    } catch (error) {
+      // A missed progress note must never prevent a task from starting or finishing.
+      console.error('[woodland] could not post task progress note', error);
+    }
+  }
+
   /** Creates a run row, moves the task to in_progress, then starts it in the background. */
   startTask(taskId: string, kind: StartKind, feedbackText = ''): Run {
     let task = getTask(this.db, taskId);
@@ -222,6 +239,7 @@ export class RunManager {
       feedback: kind === 'feedback' ? feedbackText.trim() : undefined,
       previousRun,
       willResume,
+      groupMessages: listGroupChat(this.db, project.id).messages,
     });
 
     const seq = (previousRun?.seq ?? 0) + 1;
@@ -254,6 +272,12 @@ export class RunManager {
         taskId: task.id,
       });
     }
+    const startNote = kind === 'feedback'
+      ? `我收到修改意见了，继续处理 ${task.code}「${task.title}」。`
+      : kind === 'retry'
+        ? `我重新接手 ${task.code}「${task.title}」，继续把它做完。`
+        : `我接下了 ${task.code}「${task.title}」，现在开始处理。`;
+    this.announceTask(task, agent.id, startNote);
 
     const active: ActiveRun = {
       runId,
@@ -385,6 +409,7 @@ export class RunManager {
         agentId: active.agentId,
         taskId: task.id,
       });
+      this.announceTask(task, active.agentId, `我这边这一轮超时了，${task.code}「${task.title}」先停在卡住。`);
     } else if (isCancelled) {
       this.db
         .prepare(
@@ -426,6 +451,11 @@ export class RunManager {
         agentId: active.agentId,
         taskId: task.id,
       });
+      const summary = (outcome.summary || '').trim();
+      const excerpt = summary
+        ? `\n\n${summary.slice(0, 1200).trimEnd()}${summary.length > 1200 ? '…\n（完整交付说明见任务）' : ''}`
+        : '';
+      this.announceTask(task, active.agentId, `我完成了 ${task.code}「${task.title}」，交回待验收。${excerpt}`);
     } else {
       const message = outcome.error || '这一轮工作没有正常结束。';
       this.db
@@ -438,6 +468,7 @@ export class RunManager {
         agentId: active.agentId,
         taskId: task.id,
       });
+      this.announceTask(task, active.agentId, `我这边这一轮没有完成 ${task.code}「${task.title}」：${message.split('\n')[0].slice(0, 180)}`);
     }
     this.publish('run.finished', { runId: run.id, taskId: task.id, status: outcome.status });
     if (outcome.status === 'succeeded') {

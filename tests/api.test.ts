@@ -179,6 +179,13 @@ test('完整任务流', async () => {
   const started = await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
   assert.equal(started.seq, 1);
   assert.equal(started.status, 'queued');
+  const chatAfterStart = await api('GET', `/api/projects/${project.id}/group-chat`);
+  const startNote = chatAfterStart.messages.filter((message: any) => message.kind === 'task_update' && message.taskId === task.id).at(-1);
+  assert.ok(startNote, 'the assignee should speak in the group when accepting the task');
+  assert.equal(startNote.authorAgentId, agent.id);
+  assert.equal(startNote.authorName, '阿堤');
+  assert.equal(startNote.authorRoleTitle, '开发工程师');
+  assert.match(startNote.body, /我接下了 T-001/);
 
   const finished = await waitFor('彩排交付完成', async () => {
     const detail = await api('GET', `/api/tasks/${task.id}`);
@@ -197,10 +204,19 @@ test('完整任务流', async () => {
   assert.ok(finished.task.branch.startsWith('oah/t-001-'));
   assert.ok(fs.existsSync(finished.task.worktreePath));
   assert.ok(!fs.existsSync(path.join(repo, 'docs', 'crew-notes', 'T-001.md')), '验收前主分支不应出现交付文件');
+  const chatAfterFinish = await api('GET', `/api/projects/${project.id}/group-chat`);
+  const finishNote = chatAfterFinish.messages.filter((message: any) => message.kind === 'task_update' && message.taskId === task.id).at(-1);
+  assert.equal(finishNote.authorAgentId, agent.id);
+  assert.match(finishNote.body, /我完成了 T-001/);
+  assert.match(finishNote.body, /彩排交付完成/);
 
   const feedback = await api('POST', `/api/tasks/${task.id}/feedback`, { message: '请再确认一下记录里的分支信息。' }, 202);
   assert.equal(feedback.seq, 2);
   assert.equal(feedback.trigger, 'feedback');
+  const chatAfterFeedback = await api('GET', `/api/projects/${project.id}/group-chat`);
+  const feedbackNote = chatAfterFeedback.messages.filter((message: any) => message.kind === 'task_update' && message.taskId === task.id).at(-1);
+  assert.equal(feedbackNote.authorAgentId, agent.id);
+  assert.match(feedbackNote.body, /我收到修改意见了/);
   const afterFeedback = await waitFor('第二轮彩排交付完成', async () => {
     const detail = await api('GET', `/api/tasks/${task.id}`);
     return detail.task.status === 'awaiting_review' && detail.runs.length === 2 ? detail : null;
@@ -208,6 +224,8 @@ test('完整任务流', async () => {
   assert.equal(afterFeedback.runs[1].status, 'succeeded');
   assert.equal(afterFeedback.runs[1].feedback, '请再确认一下记录里的分支信息。');
   assert.ok(afterFeedback.runs[1].events.some((e: any) => e.kind === 'system'));
+  assert.match(afterFeedback.runs[1].prompt, /【群里的最近发言】/, 'a worker should see the group context when continuing a task');
+  assert.match(afterFeedback.runs[1].prompt, /我完成了 T-001/, 'a later run should see the previous role-authored progress note');
 
   const approved = await api('POST', `/api/tasks/${task.id}/approve`, {});
   assert.equal(approved.task.status, 'done');
@@ -1089,4 +1107,3 @@ test('定时计划与自动开工遵守暂停、并发、预算与人工验收�
   assert.equal(finalReport.schedules.length, 0);
   await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
 });
-

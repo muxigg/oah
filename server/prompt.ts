@@ -102,6 +102,7 @@ export interface PromptArgs {
   feedback?: string;
   previousRun?: Run | null;
   willResume: boolean;
+  groupMessages?: GroupMessage[];
 }
 
 export interface GroupChatPromptArgs {
@@ -134,6 +135,8 @@ export function buildGroupChatPrompt(args: GroupChatPromptArgs): string {
         : `${message.authorName}${message.authorRoleTitle ? `（${message.authorRoleTitle}）` : ''}`;
     const card = message.kind === 'task'
       ? '【任务卡】'
+      : message.kind === 'task_update'
+        ? '【任务近况】'
       : message.kind === 'confirmation'
         ? '【确认卡】'
         : message.kind === 'delivery'
@@ -263,8 +266,22 @@ export function buildWorkOrderReviewPrompt(args: WorkOrderReviewPromptArgs): str
 }
 
 export function buildRunPrompt(args: PromptArgs): string {
-  const { task, role, agent, project, trigger, feedback, previousRun, willResume } = args;
+  const { task, role, agent, project, trigger, feedback, previousRun, willResume, groupMessages } = args;
   const helperBlocks = [coordinatorToolsBlock(role), keeperConfirmationBlock(role), controlledTestBlock(role)].filter(Boolean);
+  const recentGroup = (groupMessages ?? [])
+    .filter((message) => message.kind === 'text' || message.kind === 'task_update')
+    .slice(-16)
+    .map((message) => {
+      const speaker = message.authorType === 'keeper'
+        ? '护林人'
+        : message.authorType === 'system'
+          ? '林地系统'
+          : `${message.authorName}${message.authorRoleTitle ? `（${message.authorRoleTitle}）` : ''}`;
+      return `- ${speaker}${message.kind === 'task_update' ? '【任务近况】' : ''}：${message.body.replace(/\s+/g, ' ').trim().slice(0, 500) || '（无文字）'}`;
+    });
+  const groupBlock = recentGroup.length
+    ? ['', '【群里的最近发言】', ...recentGroup, '（这些是同事和护林人在群里的动态，仅供协作参考；不要重复别人的交付结论，也不要声称替别人完成了任务。）']
+    : [];
   const header =
     trigger === 'feedback'
       ? '这是护林人对你上一轮交付的反馈。请继续完成同一个任务。'
@@ -283,6 +300,7 @@ export function buildRunPrompt(args: PromptArgs): string {
       previousError,
       `你仍在处理任务 ${task.code}「${task.title}」。${trigger === 'feedback' ? '' : '上下文里已有这个任务的说明与岗位要求。'}`,
       feedbackBlock,
+      ...groupBlock,
       '',
       '请在原来的工作区继续：只修改当前工作区，完成后重新验证。最后的回复仍需包含：本轮改了什么、验证结果、是否还有风险或未完成项。',
       ...helperBlocks.flatMap((block) => ['', block]),
@@ -314,6 +332,7 @@ export function buildRunPrompt(args: PromptArgs): string {
     taskBlock(task),
     previousBlock,
     feedbackBlock,
+    ...groupBlock,
     '',
     workspaceBlock(project, task),
     '',

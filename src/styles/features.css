@@ -2108,6 +2108,23 @@
   background: rgba(225, 235, 216, 0.5);
 }
 
+.group-message.is-task-update .group-message-bubble {
+  border-color: rgba(70, 103, 78, 0.18);
+  background: rgba(238, 242, 226, 0.48);
+}
+
+.group-message-task-link {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--moss);
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.group-message-task-link:hover {
+  text-decoration: underline;
+}
+
 .group-message-mentions {
   margin-right: 6px;
   color: var(--moss);

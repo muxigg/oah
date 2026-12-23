@@ -252,8 +252,9 @@ export default function GroupRoom() {
     }
     const authorRole = message.authorAgentId ? agents.find((agent) => agent.id === message.authorAgentId) : null;
     const authorRoleMeta = authorRole ? roleForAgent(authorRole, roles) : null;
+    const linkedTask = message.kind === 'task_update' && message.taskId ? taskById.get(message.taskId) : null;
     return (
-      <div className={`group-message ${message.authorType === 'keeper' ? 'from-keeper' : message.authorType === 'agent' ? 'from-agent' : 'from-system'} ${message.kind === 'task' ? 'is-task' : ''}`}>
+      <div className={`group-message ${message.authorType === 'keeper' ? 'from-keeper' : message.authorType === 'agent' ? 'from-agent' : 'from-system'} ${message.kind === 'task' ? 'is-task' : ''} ${message.kind === 'task_update' ? 'is-task-update' : ''}`}>
         {message.authorType === 'agent' && authorRoleMeta ? (
           <AnimalPortrait species={authorRoleMeta.species} size={32} decorative />
         ) : (
@@ -269,6 +270,7 @@ export default function GroupRoom() {
             <span>{message.body}</span>
           </div>
           {message.kind === 'task' && message.taskId ? <TaskCardInline taskId={message.taskId} /> : null}
+          {linkedTask ? <Link to={`/tasks/${linkedTask.id}`} className="group-message-task-link">查看 {linkedTask.code} 任务 →</Link> : null}
         </div>
       </div>
     );
