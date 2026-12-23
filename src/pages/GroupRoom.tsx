@@ -477,35 +477,6 @@ export default function GroupRoom() {
         </section>
 
         <aside className="group-workbench" aria-label="群工作台">
-          <section className="paper-sheet group-rail-card group-rail-crew">
-            <div className="group-rail-head">
-              <div>
-                <div className="eyebrow">THE CREW</div>
-                <h2>群成员</h2>
-              </div>
-              <button type="button" className="group-rail-action" onClick={inviteMember}>
-                <UserPlus size={13} /> 邀请
-              </button>
-            </div>
-            <div className="group-rail-members">
-              {activeAgents.slice(0, 6).map((agent) => {
-                const role = roleForAgent(agent, roles);
-                const working = allTasks.find((task) => task.assigneeAgentId === agent.id && task.status === 'in_progress');
-                return (
-                  <Link key={agent.id} to={`/colleagues/${agent.id}`} className="group-rail-member">
-                    {role ? <AnimalPortrait species={role.species} size={30} decorative /> : <span className="group-member-mark">{agent.name.slice(0, 1)}</span>}
-                    <span>
-                      <strong>{agent.name}{coordinator?.id === agent.id ? <em>协调者</em> : null}</strong>
-                      <small>{role?.title ?? '同事'}{working ? ` · 正在做 ${working.code}` : ''}</small>
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-            {activeAgents.length > 6 ? <p className="group-rail-more-note">还有 {activeAgents.length - 6} 位成员在群里</p> : null}
-            <Link to="/roles" className="text-link group-rail-link">打开岗位图鉴 <ArrowUpRight size={12} /></Link>
-          </section>
-
           <section className="paper-sheet group-rail-card group-rail-tasks">
             <div className="group-rail-head">
               <div>
@@ -612,6 +583,34 @@ export default function GroupRoom() {
               <div><span>费用记录</span><strong>{thisMonth && thisMonth.costAvailableRuns > 0 ? formatCost(thisMonth.costUsd) : '—'}</strong></div>
             </div>
             <p className="group-rail-note">这里统计任务运行；群聊回复与内审轮暂未接入账本。</p>
+          </section>
+
+          <section className="paper-sheet group-rail-card group-rail-crew">
+            <div className="group-rail-head">
+              <div>
+                <div className="eyebrow">THE CREW</div>
+                <h2>群成员</h2>
+              </div>
+              <button type="button" className="group-rail-action" onClick={inviteMember}>
+                <UserPlus size={13} /> 邀请
+              </button>
+            </div>
+            <div className="group-rail-members">
+              {activeAgents.map((agent) => {
+                const role = roleForAgent(agent, roles);
+                const working = allTasks.find((task) => task.assigneeAgentId === agent.id && task.status === 'in_progress');
+                return (
+                  <Link key={agent.id} to={`/colleagues/${agent.id}`} className="group-rail-member">
+                    {role ? <AnimalPortrait species={role.species} size={30} decorative /> : <span className="group-member-mark">{agent.name.slice(0, 1)}</span>}
+                    <span>
+                      <strong>{agent.name}{coordinator?.id === agent.id ? <em>协调者</em> : null}</strong>
+                      <small>{role?.title ?? '同事'}{working ? ` · 正在做 ${working.code}` : ''}</small>
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+            <Link to="/roles" className="text-link group-rail-link">打开岗位图鉴 <ArrowUpRight size={12} /></Link>
           </section>
         </aside>
       </div>

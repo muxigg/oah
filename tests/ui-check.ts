@@ -654,6 +654,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.waitForURL(`${base}/group`);
     await page.locator('.group-room-page').waitFor();
     assert.deepEqual(await page.locator('.group-tab').allInnerTexts(), ['群聊', '任务', '交付', '账本']);
+    const railTitles = await page.locator('.group-workbench .group-rail-card h2').allInnerTexts();
+    assert.ok(railTitles.indexOf('本月账本') < railTitles.indexOf('群成员'), 'members card should sit below the monthly ledger');
     await page.locator('.group-plan-panel').waitFor();
     assert.match(await page.locator('.group-plan-panel').innerText(), /群聊里的待确认计划/);
     assert.equal(await page.locator('.group-stage-title h1').innerText(), '界面验收林地');
@@ -675,6 +677,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     });
     await chatConfirmationCard.getByText('你的回答：先保留旧接口，发布后再清理').waitFor();
     assert.equal(await page.locator('.group-reply-context').count(), 0);
+    const activeMemberCount = (await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json()).agents.filter((agent: any) => !agent.retiredAt).length;
+    await page.waitForFunction((expected) => document.querySelectorAll('.group-rail-crew .group-rail-member').length === expected, activeMemberCount);
+    assert.ok(activeMemberCount >= 3, 'the members card should list every active member without a cap');
 
     await page.getByLabel('群消息').fill('大雁，群里现在最需要做什么？');
     await page.getByRole('button', { name: '发送', exact: true }).click();
