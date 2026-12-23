@@ -5,7 +5,6 @@ import type { RuntimeId, RuntimeInfo } from '../../shared/types';
 import { errorMessage } from '../api';
 import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
-import { GroupTabs } from '../components/GroupTabs';
 
 const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩' };
 
@@ -43,7 +42,6 @@ export default function RuntimesPage() {
 
   return (
     <div className="page runtimes-page">
-      <GroupTabs />
       <header className="runtimes-header reveal">
         <div>
           <div className="eyebrow">TOOLSHED · 运行方式</div>

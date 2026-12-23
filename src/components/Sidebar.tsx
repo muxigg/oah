@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Activity, DatabaseBackup, Plus, Settings2, TreePine } from 'lucide-react';
+import { Activity, BookOpen, DatabaseBackup, Plug, Plus, Settings2, TreePine } from 'lucide-react';
 import { useBootstrap } from '../data';
 import { useUi } from '../ui-context';
 import { SproutMark } from './FieldStamp';
@@ -10,6 +10,11 @@ const UTILITY_NAV = [
   { to: '/backups', label: '备份与恢复', icon: DatabaseBackup },
   { to: '/settings', label: '项目设置', icon: Settings2 },
   { to: '/diagnostics', label: '系统诊断', icon: Activity },
+];
+
+const GLOBAL_NAV = [
+  { to: '/roles', label: '成员', hint: '角色与岗位', icon: BookOpen },
+  { to: '/runtimes', label: '运行', hint: '工具与连接', icon: Plug },
 ];
 
 function SidebarFern() {
@@ -56,9 +61,24 @@ export function Sidebar() {
         </NavLink>
         <p className="sidebar-motto">把每位同事，放在适合它的树梢上。</p>
 
+        <nav className="sidebar-nav sidebar-public-nav" aria-label="林地公共入口">
+          <div className="sidebar-section-label">全林地</div>
+          {GLOBAL_NAV.map(({ to, label, hint, icon: Icon }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => `nav-item ${isActive ? 'is-active' : ''}`}>
+              <span className="nav-icon">
+                <Icon size={18} strokeWidth={1.7} />
+              </span>
+              <span className="nav-text">
+                <span className="nav-label">{label}</span>
+                <span className="nav-hint">{hint}</span>
+              </span>
+            </NavLink>
+          ))}
+        </nav>
+
         <div className="sidebar-projects sidebar-groups">
           <div className="sidebar-section-row">
-            <div className="sidebar-section-label">我的群</div>
+            <div className="sidebar-section-label">栖息地</div>
             <button
               type="button"
               className="sidebar-add-project"
@@ -70,7 +90,7 @@ export function Sidebar() {
             </button>
           </div>
           {projects.length === 0 ? (
-            <p className="sidebar-empty-projects">还没有群。连上一个仓库，把第一个群建起来。</p>
+            <p className="sidebar-empty-projects">还没有栖息地。连上一个仓库，把第一块地辟出来。</p>
           ) : (
             <ul className="project-list">
               {projects.map((p) => {
@@ -97,7 +117,7 @@ export function Sidebar() {
               })}
             </ul>
           )}
-          <p className="sidebar-group-tip">每个群里有：群聊 · 任务 · 交付 · 账本；成员和运行方式在群顶部。</p>
+          <p className="sidebar-group-tip">每个栖息地里有：群聊 · 任务 · 交付 · 账本。</p>
         </div>
 
         <div className="sidebar-foot">

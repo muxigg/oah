@@ -2479,18 +2479,6 @@
   background: var(--moss);
 }
 
-.group-tab-divider {
-  width: 1px;
-  margin: 5px 4px;
-  background: rgba(73, 87, 74, 0.16);
-}
-
-.group-tab-utility {
-  padding-right: 11px;
-  padding-left: 11px;
-  font-size: 10.5px;
-}
-
 .group-plan-panel,
 .group-delivery-panel {
   padding: 18px 18px;
