@@ -80,16 +80,19 @@ export interface MonthlyBudgetState {
   runs: number;
 }
 
-function getMonthlyBudgetState(db: DB, project: Project, now: Date): MonthlyBudgetState {
+export function getMonthlyBudgetState(db: DB, project: Project, now: Date): MonthlyBudgetState {
   const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
   const rows = db
     .prepare(
       `SELECT r.total_tokens, r.cost_usd
        FROM runs r JOIN tasks t ON t.id = r.task_id
-       WHERE t.project_id = ? AND r.created_at >= ? AND r.created_at < ?`,
+       WHERE t.project_id = ? AND r.created_at >= ? AND r.created_at < ?
+       UNION ALL
+       SELECT COALESCE(total_tokens, COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), cost_usd FROM chat_turns
+       WHERE project_id=? AND created_at>=? AND created_at<? AND started_at IS NOT NULL AND status!='skipped'`,
     )
-    .all(project.id, start, end) as any[];
+    .all(project.id, start, end, project.id, start, end) as any[];
   let totalTokens = 0;
   let tokenRuns = 0;
   let costUsd = 0;
@@ -360,7 +363,14 @@ export class Scheduler {
       this.db.prepare("UPDATE schedule_occurrences SET status = 'started' WHERE task_id = ? AND status = 'created'").run(taskId);
       return { ok: true };
     } catch (error) {
-      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      const reason = error instanceof Error ? error.message : String(error);
+      if (task.workOrderId && !reason.includes('最多同时进行')) {
+        this.db.prepare("UPDATE tasks SET status='blocked',updated_at=? WHERE id=? AND status='todo'").run(now.toISOString(),task.id);
+        this.db.prepare(`INSERT INTO group_messages(id, project_id, author_type, kind, body, task_id, work_order_id, created_at)
+          VALUES(?,?,'system','system',?,?,?,?)`).run(randomUUID(), project.id, `${task.code} 无法开工，${reason}`, task.id, task.workOrderId, now.toISOString());
+        this.publish('group.updated', { projectId: project.id });
+      }
+      return { ok: false, reason };
     }
   }
 

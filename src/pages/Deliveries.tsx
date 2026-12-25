@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronRight, FileCheck2, Inbox } from 'lucide-react';
 import type { TaskSummary } from '../../shared/types';
-import { useBootstrap, useDocumentTitle, useProjectBundle } from '../data';
+import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle } from '../data';
 import { useUi } from '../ui-context';
 import { roleForAgent } from '../lib/agents';
 import { formatDateTime, timeAgo } from '../lib/format';
@@ -19,6 +19,7 @@ export default function DeliveriesPage() {
   const bootstrap = useBootstrap();
   const { currentProjectId, openDialog } = useUi();
   const bundle = useProjectBundle(currentProjectId);
+  const chat = useGroupChat(currentProjectId);
 
   if (!currentProjectId && !bootstrap.isLoading) {
     return (
@@ -45,7 +46,10 @@ export default function DeliveriesPage() {
 
   const { project, agents, tasks, archivedTasks } = bundle.data;
   const roles = bootstrap.data.roles;
-  const awaiting = tasks.filter((task) => task.status === 'awaiting_review').sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  const deliveries = chat.data?.workOrders.filter(order => order.status === 'delivered') ?? [];
+  const internal = tasks.filter(t => t.workOrderId && t.status === 'awaiting_review');
+  const awaiting = tasks.filter((task) => task.status === 'awaiting_review' && !task.workOrderId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  const count = deliveries.length + awaiting.length;
   const done = [...tasks, ...archivedTasks]
     .filter((task) => task.status === 'done')
     .sort((a, b) => new Date(b.completedAt || b.updatedAt).getTime() - new Date(a.completedAt || a.updatedAt).getTime())
@@ -59,11 +63,11 @@ export default function DeliveriesPage() {
         <div>
           <div className="eyebrow">DELIVERABLES · 群的交付</div>
           <h1 className="page-title">把交付物，<br /><em>一件件接回来。</em></h1>
-          <p className="page-lede">待验收的交付在这里先过目；已经验收的成果在旁边留档。验收后改动才会合入主分支。</p>
+          <p className="page-lede">群委托由协调者内审并汇总。你确认最终交付后，改动才会合入基础分支。</p>
         </div>
         <div className="deliveries-total">
           <span>待你验收</span>
-          <strong>{String(awaiting.length).padStart(2, '0')}</strong>
+          <strong>{String(count).padStart(2, '0')}</strong>
           <small>份交付</small>
         </div>
       </header>
@@ -74,9 +78,20 @@ export default function DeliveriesPage() {
             <div className="eyebrow">AWAITING REVIEW</div>
             <h2>等你过目的交付</h2>
           </div>
-          <span className="usage-section-note">共 {awaiting.length} 份</span>
+          <span className="usage-section-note">共 {count} 份</span>
         </div>
-        {awaiting.length === 0 ? (
+        {deliveries.map(order => (
+          <Link key={order.id} className="delivery-card is-awaiting group-final-link" to={`/group#message-${order.deliveryMessageId}`}>
+            <span className="delivery-badge is-awaiting"><FileCheck2 size={12} /> 最终交付 · {order.leadAgentName}</span>
+            <h3>{order.title}</h3>
+            <p>{order.taskIds.length} 项子任务 · 查看交付并验收 <ChevronRight size={13} /></p>
+          </Link>
+        ))}
+        {internal.length > 0 && <div className="group-internal">
+          <strong>协调者内审 · {internal.length}</strong>
+          {internal.map(task => <Link key={task.id} to={`/tasks/${task.id}`}>{task.code}　{task.title}</Link>)}
+        </div>}
+        {count === 0 ? (
           <div className="deliveries-empty">
             <span className="deliveries-empty-icon"><Inbox size={23} strokeWidth={1.5} /></span>
             <p>暂时没有等你验收的交付。大雁和同事交回结果后，会出现在这里。</p>

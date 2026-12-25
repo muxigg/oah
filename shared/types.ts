@@ -132,6 +132,8 @@ export interface PlanDraft {
   createdAt: string;
   decidedAt: string | null;
   applied: PlanDraftApplied | null;
+  sourceMessageId?: string | null;
+  adoption?: { id: string; code: string; title: string; updatedAt: string }[];
 }
 
 export type GroupMessageKind = 'text' | 'task' | 'task_update' | 'confirmation' | 'delivery' | 'system';
@@ -150,6 +152,9 @@ export interface GroupMessage {
   confirmationId: string | null;
   workOrderId: string | null;
   replyToMessageId: string | null;
+  draftId?: string | null;
+  teamAction?: 'send-message' | 'ask-agent' | 'handoff' | 'report-blocker' | 'reply-message' | null;
+  planOnly?: boolean;
   createdAt: string;
 }
 
@@ -175,6 +180,8 @@ export interface GroupChatReport {
   confirmations: ConfirmationRequest[];
   workOrders: WorkOrder[];
   coordinatorReplying?: boolean;
+  reviewing?: string[];
+  summarizing?: string[];
 }
 
 export interface WorkOrder {
@@ -192,6 +199,8 @@ export interface WorkOrder {
   deliveredAt: string | null;
   acceptedAt: string | null;
   deliveryMessageId: string | null;
+  sourceMessageId?: string | null;
+  deliverySha?: string | null;
   integrationBranch: string | null;
   integrationWorktreePath: string | null;
   integrationBaseSha: string | null;
@@ -478,7 +487,7 @@ export interface UsageRun {
   model: string;
   modelLabel: string;
   status: RunStatus;
-  trigger: Run['trigger'];
+  trigger: Run['trigger'] | 'chat' | 'review' | 'delivery' | 'peer' | 'blocker';
   durationMs: number | null;
   numTurns: number | null;
   costUsd: number | null;

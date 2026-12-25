@@ -47,9 +47,10 @@ import { cleanupWorktrees, getWorkspaceReport } from './workspaces';
 import { deleteProjectData } from './projectDeletion';
 import { getDiagnostics } from './diagnostics';
 import { Scheduler, getSchedulingReport, listSchedules, mapSchedule, nextScheduleRun } from './scheduler';
-import { approvePlanDraft, createPlanDraft, dismissPlanDraft } from './planDrafts';
-import { createConfirmationRequest, getConfirmationRequest, listGroupChat, postKeeperMessage } from './groupChat';
-import { acceptWorkOrder, getWorkOrder, resolveWorkOrderForNewTasks, returnWorkOrder, syncWorkOrderForTask } from './workOrders';
+import { approvePlanDraft, createPlanDraft, dismissPlanDraft, getPlanDraft, listPlanDrafts } from './planDrafts';
+import { createConfirmationRequest, getConfirmationRequest, getGroupMessage, listGroupChat, postKeeperMessage } from './groupChat';
+import { acceptWorkOrder, getWorkOrder, resolveWorkOrderForNewTasks, returnWorkOrder } from './workOrders';
+import { sendTeamMessage, teamAnswer, teamMessageSchema } from './teamMessages';
 import { CoordinatorChat } from './groupChatRunner';
 import { SPECIES, SPECIES_ORDER, isSpeciesId } from '../shared/species';
 import { acceptanceItems } from '../shared/checklist';
@@ -92,10 +93,10 @@ function broadcast(reason: string, payload: Record<string, unknown> = {}): void 
   }
 }
 
-const coordinatorChat = new CoordinatorChat(db, dir, broadcast);
+const coordinatorChat = new CoordinatorChat(db, dir, broadcast, projectId => scheduler.dispatchReadyTasks(projectId));
 const manager = new RunManager(db, dir, broadcast, (taskId) => {
   coordinatorChat.enqueueWorkOrderReview(taskId);
-});
+}, taskId => coordinatorChat.enqueueBlocker(taskId));
 const scheduler = new Scheduler(db, manager, broadcast);
 const app = express();
 app.disable('x-powered-by');
@@ -383,14 +384,20 @@ app.post('/api/schedules/:id/run-now', (req, res) => {
   res.status(201).json(result);
 });
 
-app.post('/api/plan-drafts/:id/approve', (req, res) => {
-  const result = approvePlanDraft(db, req.params.id, new Date());
+function activatePlan(draftId: string, adopt?: Array<{id: string; updatedAt: string}>) {
+  const draft = getPlanDraft(db,draftId);
+  if (draft?.status === 'approved' && draft.applied) {
+    const order = db.prepare('SELECT id FROM work_orders WHERE created_from_draft_id=?').get(draft.id);
+    return { draft, applied: draft.applied, projectId: draft.projectId, workOrderId: order?.id ?? null };
+  }
+  const result = approvePlanDraft(db, draftId, new Date(), adopt);
   for (const task of result.applied.tasks) {
-    addActivity(db, result.projectId, 'task', `护林人确认启用大雁的计划草案「${result.draft.title}」，创建了任务「${task.title}」。`, {
+    addActivity(db, result.projectId, 'task', `护林人确认启用大雁的计划草案「${result.draft.title}」，${adopt ? '接管' : '创建'}了任务「${task.title}」。`, {
       agentId: result.draft.agentId,
       taskId: task.id,
     });
     broadcast('task.created', { taskId: task.id, projectId: result.projectId });
+    if (adopt) coordinatorChat.enqueueWorkOrderReview(task.id);
   }
   if (result.applied.schedules.length > 0) {
     addActivity(db, result.projectId, 'note', `护林人确认启用大雁的计划草案「${result.draft.title}」，新增了 ${result.applied.schedules.length} 条定时计划。`, {
@@ -399,7 +406,14 @@ app.post('/api/plan-drafts/:id/approve', (req, res) => {
   }
   broadcast('scheduling.updated', { projectId: result.projectId });
   scheduler.dispatchReadyTasks(result.projectId);
-  res.json(result);
+  return result;
+}
+
+app.post('/api/plan-drafts/:id/approve', (req, res) => {
+  const { adopt } = parse(z.object({
+    adopt: z.array(z.object({ id: z.string(), updatedAt: z.string() })).min(1).max(12).optional(),
+  }),req.body ?? {});
+  res.json(activatePlan(req.params.id, adopt));
 });
 
 app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
@@ -408,13 +422,32 @@ app.post('/api/plan-drafts/:id/dismiss', (req, res) => {
   res.json(draft);
 });
 
+function checkDeliveryVersion(orderId: string, messageId: unknown) {
+  const order = getWorkOrder(db, orderId);
+  if (!order || !messageId || order.deliveryMessageId !== messageId) throw new HttpError(409, '交付卡已更新，请打开最新卡片后重试。');
+}
+
+app.post('/api/work-orders/:id/summarize', (req, res) => {
+  const id = coordinatorChat.enqueueDelivery(req.params.id);
+  if (!id) throw new HttpError(409, '需要在岗协调者和全部通过的子任务，请勿重复汇总。');
+  res.status(202).json({id});
+});
+
+app.post('/api/tasks/:id/review', (req,res) => {
+  const id = coordinatorChat.enqueueWorkOrderReview(req.params.id);
+  if (!id) throw new HttpError(409, '这项任务无法再次发起内审，请检查任务和协调者状态。');
+  res.status(202).json({id});
+});
+
 app.post('/api/work-orders/:id/accept', (req, res) => {
+  checkDeliveryVersion(req.params.id,req.body?.messageId);
   const workOrder = acceptWorkOrder(db, req.params.id, new Date());
   broadcast('group.updated', { projectId: workOrder.projectId, workOrderId: workOrder.id });
   res.json(workOrder);
 });
 
 app.post('/api/work-orders/:id/return', (req, res) => {
+  checkDeliveryVersion(req.params.id,req.body?.messageId);
   const body = parse(
     z.object({
       feedback: z.string().trim().min(1, '请写下需要返工的内容。').max(2800, '返工说明不要超过 2,800 个字。'),
@@ -423,6 +456,7 @@ app.post('/api/work-orders/:id/return', (req, res) => {
   );
   const workOrder = returnWorkOrder(db, req.params.id, body.feedback, new Date());
   const posted = postKeeperMessage(db, workOrder.projectId, {
+    workOrderId: workOrder.id,
     body: `最终交付退回返工：「${workOrder.title}」\n${body.feedback}\n请按原群委托安排返工任务，修复并复验后重新交付；先不要合并主分支。`,
   });
   coordinatorChat.enqueueReply(workOrder.projectId, posted.message.id);
@@ -442,15 +476,45 @@ app.post('/api/projects/:id/messages', (req, res) => {
       body: z.string().trim().min(1, '请写点内容再发送').max(4000),
       mentions: z.array(z.string()).max(20).optional().default([]),
       replyToConfirmationId: z.string().trim().min(1).nullable().optional(),
+      requestId: z.string().min(1).max(100).optional(),
+      planOnly: z.boolean().optional(),
     }),
     req.body ?? {},
   );
   const result = postKeeperMessage(db, project.id, body);
+  if (result.duplicate) return res.status(200).json(result);
   if (result.task) {
     scheduler.dispatchReadyTasks(project.id);
     broadcast('task.created', { taskId: result.task.id, projectId: project.id });
   }
-  if (result.routedTo === 'coordinator') coordinatorChat.enqueueReply(project.id, result.message.id);
+  if (result.routedTo === 'coordinator') {
+    const confirm = /^(?:可以|好[的啊]?|同意|确认|行|开始吧|执行吧|就按(?:照)?(?:这个|原)?计划)(?:[，,\s]*就?按(?:照)?(?:这个|该|原)?(?:计划|方案)?(?:开发|执行|开工|开始|做|推进))?[。！!.]*$/u.test(body.body);
+    const referToPlan = /^(?:就)?按(?:照)?(?:你推荐的|你建议的|这个|该|原|上述)(?:计划|方案)?(?:执行开发|开发|执行|开工|开始|做|推进)[。！!.]*$/u.test(body.body);
+    const hasDraft = referToPlan && db.prepare("SELECT 1 FROM plan_drafts WHERE project_id=? AND status='pending'").get(project.id);
+    if ((confirm || hasDraft) && !body.planOnly) {
+      const pending = listPlanDrafts(db,project.id).filter(d => d.status === 'pending');
+      const draft = pending.length === 1 ? pending[0] : null;
+      const last = db.prepare(`SELECT m.draft_id,m.reply_to_message_id,m.author_type,m.kind FROM group_messages m
+        WHERE project_id=? AND id<>? ORDER BY m.rowid DESC LIMIT 1`).get(project.id,result.message.id);
+      const linked = draft && last?.author_type === 'agent' && (last.draft_id === draft.id ||
+        (draft.sourceMessageId && draft.sourceMessageId === last.reply_to_message_id));
+      // A free-standing "OK" must never activate a schedule or an unrelated proposal.
+      let note = pending.length ? '请在计划卡上核对并确认要启用的计划。' : '没有待确认的计划，不会重复派工。';
+      if (draft && linked && !draft.schedules.length && !draft.adoption) {
+        try {
+          const approved = activatePlan(draft.id);
+          db.prepare('UPDATE group_messages SET draft_id=?,work_order_id=? WHERE id=?').run(draft.id,approved.workOrderId,result.message.id);
+          note = '';
+        } catch (err) { note = err instanceof Error ? err.message : String(err); }
+      }
+      if (note) db.prepare(`INSERT INTO group_messages(id,project_id,author_type,kind,body,reply_to_message_id,created_at)
+        VALUES(?,?,'system','system',?,?,?)`).run(randomUUID(),project.id,note,result.message.id,nowIso());
+      result.routedTo='plan';
+    } else if (!coordinatorChat.enqueueReply(project.id, result.message.id)) {
+      db.prepare(`INSERT INTO group_messages(id,project_id,author_type,kind,body,reply_to_message_id,created_at)
+        VALUES(?,?,'system','system',?,?,?)`).run(randomUUID(),project.id,'当前没有在岗协调者，请邀请大雁后重新发起。',result.message.id,nowIso());
+    }
+  }
   broadcast('group.updated', { projectId: project.id, messageId: result.message.id });
   res.status(201).json(result);
 });
@@ -585,6 +649,14 @@ app.get('/api/projects/:id/usage', (req, res) => {
        ORDER BY r.created_at DESC, r.seq DESC`,
     )
     .all(project.id) as any[];
+  const turns = db.prepare(`SELECT c.*, a.name AS agent_name, a.role_id AS agent_role_id,
+    COALESCE(c.model,a.model) AS agent_model,a.runtime AS agent_runtime, COALESCE(t.code,'群聊') AS task_code,
+    CASE c.kind WHEN 'review' THEN '协调者内审' WHEN 'peer' THEN '同事答复' WHEN 'blocker' THEN '阻塞分析'
+    WHEN 'delivery' THEN '最终汇总' ELSE '群聊回复' END AS task_title
+    FROM chat_turns c JOIN agents a ON a.id=c.agent_id LEFT JOIN tasks t ON t.id=c.task_id
+    WHERE c.project_id=? AND c.started_at IS NOT NULL AND c.status!='skipped'`).all(project.id);
+  allRows.push(...turns.map(t => ({...t, task_id: t.task_id ?? '', trigger: t.kind })));
+  allRows.sort((a,b) => b.created_at.localeCompare(a.created_at));
   const rows = allRows.filter((row) => {
     const at = Date.parse(row.created_at);
     return (queryFrom === null || at >= queryFrom) && (queryTo === null || at <= queryTo);
@@ -1021,7 +1093,7 @@ app.get('/api/backups/:name/download', (req, res) => {
 
 app.post('/api/backups/:name/restore', (req, res) => {
   const name = requireBackupName(req.params.name);
-  if (manager.activeRunCount() > 0 || db.prepare("SELECT id FROM runs WHERE status IN ('queued','running') LIMIT 1").get()) {
+  if (manager.activeRunCount() > 0 || db.prepare("SELECT 1 FROM chat_turns WHERE status IN ('queued','running')").get() || db.prepare("SELECT id FROM runs WHERE status IN ('queued','running') LIMIT 1").get()) {
     throw new HttpError(409, '还有同事正在工作，等这一轮结束或叫停后再恢复备份。');
   }
   let result;
@@ -1274,8 +1346,7 @@ app.post('/api/tasks/:id/approve', (req, res) => {
   requireTask(req.params.id);
   const result = manager.approveTask(req.params.id);
   const dispatched = scheduler.dispatchReadyTasks(result.task.projectId);
-  const delivery = syncWorkOrderForTask(db, result.task.id);
-  if (delivery) broadcast('group.updated', { projectId: result.task.projectId, messageId: delivery.messageId });
+  if (result.task.workOrderId) coordinatorChat.enqueueDelivery(result.task.workOrderId);
   res.json({ task: result.task, started: dispatched.started, autoStartErrors: dispatched.errors });
 });
 
@@ -1283,6 +1354,7 @@ app.post('/api/tasks/:id/archive', (req, res) => {
   const task = requireTask(req.params.id);
   if (task.archivedAt) throw new HttpError(409, '这项任务已经在归档里了。');
   if (task.status === 'in_progress') throw new HttpError(409, '同事还在处理这项任务，等这一轮结束或叫停后才能归档。');
+  if (task.workOrderId && task.status !== 'done') throw new HttpError(409, '群委托里的未完成任务不能归档。');
   const pending = db.prepare("SELECT id FROM runs WHERE task_id = ? AND status IN ('queued','running') LIMIT 1").get(task.id);
   if (pending) throw new HttpError(409, '这项任务还有一轮工作没有结束，暂时不能归档。');
   if (task.status !== 'done') {
@@ -1415,6 +1487,7 @@ app.get('/api/agent-tools/context', (req, res) => {
 app.post('/api/agent-tools/tasks', (req, res) => {
   const { session, agent } = requireCoordinatorTool(req);
   const project = requireProject(session.projectId);
+  if (session.turnKind === 'review') throw new HttpError(409, '内审时请直接给出修改意见，系统会自动安排返工。');
   const body = parse(coordinatorBatchSchema, req.body);
   const agents = listActiveAgents(db, project.id);
   const existing = listTaskSummaries(db, project.id).filter((task) => !task.archivedAt);
@@ -1448,6 +1521,7 @@ app.post('/api/agent-tools/tasks', (req, res) => {
       if (matches.length > 1) throw new HttpError(400, `同事名字「${wantedAssignee}」不唯一，请改用 team 里显示的 id。`);
       assignee = matches[0];
     }
+    if (!assignee) throw new HttpError(400, '群委托的每一项任务都要指定在岗负责人。');
     const dependencyIds: string[] = [];
     for (const rawReference of spec.dependsOn) {
       const reference = rawReference.trim();
@@ -1482,18 +1556,55 @@ app.post('/api/agent-tools/tasks', (req, res) => {
   };
   for (const item of prepared) visit(item.id);
 
+  const source = session.triggerMessageId && getGroupMessage(db, session.triggerMessageId);
+  if (source && source.planOnly) throw new HttpError(409, '用户选择了先看计划，本轮只能提交草案。');
+  const parent = session.turnKind ? null : getTask(db,session.taskId);
+  const sourceId = source ? source.id : null;
+  if (sourceId && db.prepare('SELECT 1 FROM plan_drafts WHERE source_message_id=?').get(sourceId)) {
+    throw new HttpError(409, '这次需求已提交计划，请等待用户确认。');
+  }
+  const prior = sourceId && db.prepare('SELECT id FROM work_orders WHERE source_message_id=?').get(sourceId);
+  const scopeId = session.workOrderId || parent?.workOrderId || (prior ? String(prior.id) : undefined);
+  if (scopeId && body.workOrderId && scopeId !== body.workOrderId) throw new HttpError(409,'不能跨委托派工。');
   const linkedOrder = resolveWorkOrderForNewTasks(
     db,
     project.id,
     prepared.flatMap((item) => item.dependencyIds),
     newIdSet,
-    body.workOrderId,
+    scopeId || body.workOrderId,
   );
+  // A follow-up message should not recreate the same pending plan through the direct tool.
+  if (sourceId && !linkedOrder) {
+    const repeated = listPlanDrafts(db, project.id).some(draft =>
+      draft.status === 'pending' && draft.tasks.length === prepared.length &&
+      draft.tasks.every(spec => prepared.some(item =>
+        item.spec.title === spec.title && item.assignee.id === spec.assigneeAgentId)));
+    if (repeated) throw new HttpError(409, '相同分工已有待确认的计划，请在原计划卡上确认。');
+  }
+  const orderId = linkedOrder?.id ?? randomUUID();
+  const seen = new Set<string>();
+  for (const item of prepared) {
+    const identity = JSON.stringify([item.spec.title, item.assignee.id]);
+    if (seen.has(identity)) throw new HttpError(409, '请去除重复任务后重新提交。');
+    seen.add(identity);
+    if (existing.some(t => t.workOrderId === orderId && t.status !== 'done' && t.title === item.spec.title && t.assigneeAgentId === item.assignee.id)) {
+      throw new HttpError(409, '该委托中已存在同名任务，请勿重复派工。');
+    }
+    if (item.dependencyIds.some(id => {
+      const dependency = existing.find(t => t.id === id);
+      return dependency?.workOrderId && dependency.workOrderId !== orderId;
+    })) throw new HttpError(409, '前置任务属于其他群委托。');
+  }
 
   const stamp = nowIso();
   const createdIds: string[] = [];
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (!linkedOrder) {
+      const goal = source ? source.body : parent?.title || prepared[0].spec.title;
+      db.prepare(`INSERT INTO work_orders(id,project_id,title,summary,lead_agent_id,source_message_id,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,'active',?,?)`).run(orderId,project.id,goal.slice(0,100),goal.length > 100 ? goal : '',agent.id,sourceId,stamp,stamp);
+    }
     if (linkedOrder && linkedOrder.status !== 'active') {
       db.prepare(
         "UPDATE work_orders SET status = 'active', delivered_at = NULL, delivery_message_id = NULL, updated_at = ? WHERE id = ?",
@@ -1515,20 +1626,23 @@ app.post('/api/agent-tools/tasks', (req, res) => {
         assignee?.id ?? null,
         spec.priority,
         JSON.stringify(item.dependencyIds),
-        linkedOrder?.id ?? null,
+        orderId,
         stamp,
         stamp,
       );
       idToCode.set(item.id, code);
       createdIds.push(item.id);
     }
+    db.prepare(`INSERT INTO group_messages(id,project_id,author_type,author_agent_id,kind,body,work_order_id,reply_to_message_id,created_at)
+      VALUES(?,?,'agent',?,'text',?,?,?,?)`).run(randomUUID(),project.id,agent.id,
+      '已安排以下任务。\n' + prepared.map(t => `${idToCode.get(t.id)} · ${t.assignee.name} · ${t.spec.title}`).join('\n'),orderId,sourceId,stamp);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
 
-  let created = createdIds.map((id) => getTask(db, id)!);
+  // Publish only after the batch and its group message are durable.
   for (const item of prepared) {
     const task = getTask(db, item.id)!;
     const dependencyCodes = item.dependencyIds.map((id) => idToCode.get(id) || id);
@@ -1544,10 +1658,8 @@ app.post('/api/agent-tools/tasks', (req, res) => {
     broadcast('task.created', { taskId: task.id, projectId: project.id, byAgentId: agent.id });
   }
   scheduler.dispatchReadyTasks(project.id);
-  created = createdIds.map((id) => getTask(db, id)!);
-  if (linkedOrder) {
-    broadcast('group.updated', { projectId: project.id, workOrderId: linkedOrder.id });
-  }
+  const created = createdIds.map((id) => getTask(db, id)!);
+  broadcast('group.updated', { projectId: project.id, workOrderId: orderId });
 
   res.status(201).json({
     tasks: created.map((task, index) => {
@@ -1571,9 +1683,22 @@ app.post('/api/agent-tools/tasks', (req, res) => {
 app.post('/api/agent-tools/plan-drafts', (req, res) => {
   const { session, agent } = requireCoordinatorTool(req);
   const project = requireProject(session.projectId);
-  const draft = createPlanDraft(db, project.id, agent.id, req.body);
+  if (session.turnKind === 'review' || session.workOrderId) throw new HttpError(409, '请在原群委托中处理。');
+  const draft = createPlanDraft(db, project.id, agent.id, req.body, session.triggerMessageId);
   broadcast('scheduling.updated', { projectId: project.id });
   res.status(201).json(draft);
+});
+
+app.post('/api/agent-tools/messages', (req,res) => {
+  const { session } = requireAgentTool(req);
+  const result = sendTeamMessage(db,coordinatorChat,manager,session,parse(teamMessageSchema,req.body));
+  broadcast('group.updated', { projectId: session.projectId, messageId: result.id });
+  res.status(201).json(result);
+});
+
+app.get('/api/agent-tools/messages/:id', (req,res) => {
+  const { session } = requireAgentTool(req);
+  res.json(teamAnswer(db,manager,session,req.params.id));
 });
 
 app.post('/api/agent-tools/confirmations', (req, res) => {
@@ -1589,20 +1714,32 @@ app.post('/api/agent-tools/confirmations', (req, res) => {
     }),
     req.body ?? {},
   );
+  if (session.turnKind) throw new HttpError(409,'请直接在群聊回复中说明需要确认的问题。');
   const task = body.taskId ? requireTask(body.taskId) : requireTask(session.taskId);
   if (task.projectId !== project.id) throw new HttpError(403, '这项任务不属于当前群。');
   if (task.assigneeAgentId !== agent.id && role.species !== 'goose') throw new HttpError(403, '只有负责这项任务的同事或协调者可以发起确认。');
   const created = createConfirmationRequest(db, project.id, agent.id, { ...body, taskId: task.id });
+  db.prepare('UPDATE confirmation_requests SET run_id=? WHERE id=?').run(session.runId, created.confirmation.id);
   broadcast('group.updated', { projectId: project.id, confirmationId: created.confirmation.id });
   res.status(201).json(created.confirmation);
 });
 
 app.get('/api/agent-tools/confirmations/:id', (req, res) => {
-  const { agent } = requireAgentTool(req);
+  const { agent, session } = requireAgentTool(req);
   const confirmation = getConfirmationRequest(db, req.params.id);
   if (!confirmation) throw new HttpError(404, '没有找到这条确认请求。');
-  if (confirmation.agentId !== agent.id) throw new HttpError(403, '只能查看自己发起的确认。');
+  if (confirmation.agentId !== agent.id || db.prepare('SELECT run_id FROM confirmation_requests WHERE id=?').get(confirmation.id)?.run_id !== session.runId)
+    throw new HttpError(403, '只能查看本轮发起的确认。');
+  if (confirmation.status === 'pending') manager.waitForAnswer(session.runId,confirmation.id);
+  else if (!manager.resumeAfterAnswer(session.runId,confirmation.id)) return res.json({ status:'pending' });
   res.json(confirmation);
+});
+
+app.post('/api/agent-tools/confirmations/:id/expire', (req,res) => {
+  const { session } = requireAgentTool(req);
+  db.prepare("UPDATE confirmation_requests SET status='dismissed' WHERE run_id=? AND id=? AND status='pending'").run(session.runId,req.params.id);
+  broadcast('group.updated',{ projectId: session.projectId });
+  res.json({waiting: !manager.resumeAfterAnswer(session.runId,req.params.id)});
 });
 
 app.post('/api/agent-tools/tasks/:ref/accept', (req, res) => {
@@ -1615,18 +1752,11 @@ app.post('/api/agent-tools/tasks/:ref/accept', (req, res) => {
   const workOrder = getWorkOrder(db, task.workOrderId);
   if (!workOrder || workOrder.projectId !== project.id) throw new HttpError(409, '这项任务所属的群委托已经不存在了。');
   if (task.status !== 'awaiting_review') throw new HttpError(409, '只有群委托里待验收的子任务才能由大雁内审通过。');
-  const isFinalGate = listTaskSummaries(db, project.id)
-    .filter((item) => item.workOrderId === workOrder.id && item.id !== task.id)
-    .every((item) => item.status === 'done');
-  if (isFinalGate && /交付结论\s*[：:]\s*需修改/.test(task.latestRun?.summary || '')) {
-    throw new HttpError(
-      409,
-      '这是最后一项待内审子任务，且交付结论为「需修改」，不能内审通过或发最终交付。请让任务留在待验收，按原群委托安排返工任务后再复验。',
-    );
+  if (session.turnKind !== 'review' || session.taskId !== task.id || session.workOrderId !== workOrder.id || !session.subjectRunId || !session.subjectSha) {
+    throw new HttpError(409, '仅能在当前子任务专属内审轮次中通过。');
   }
-  const result = manager.approveTask(task.id, { reviewedBy: 'coordinator' });
+  const result = manager.approveTask(task.id, { reviewedBy: 'coordinator', expectedRunId: session.subjectRunId, expectedSha: session.subjectSha });
   scheduler.dispatchReadyTasks(project.id);
-  const delivery = syncWorkOrderForTask(db, task.id);
   const refreshedOrder = getWorkOrder(db, workOrder.id)!;
   db.prepare(
     `INSERT INTO group_messages (id, project_id, author_type, author_agent_id, kind, body, mentions, work_order_id, created_at)
@@ -1640,7 +1770,8 @@ app.post('/api/agent-tools/tasks/:ref/accept', (req, res) => {
     nowIso(),
   );
   broadcast('group.updated', { projectId: project.id, taskId: task.id });
-  res.json({ ...result, workOrder: delivery?.workOrder ?? refreshedOrder });
+  coordinatorChat.enqueueDelivery(workOrder.id);
+  res.json({ ...result, workOrder: refreshedOrder });
 });
 
 const activeTestRuns = new Set<string>();

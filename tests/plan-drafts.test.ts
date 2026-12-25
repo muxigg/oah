@@ -75,6 +75,37 @@ test('大雁的计划草案需要护林人确认后才会创建任务与定时�
   }
 });
 
+test('旧草案必须核对接管，保留原任务 ID、说明和依赖并拒绝过期预览', () => {
+  const { db, dir } = fixture();
+  try {
+    const projectId = 'project-draft';
+    db.prepare('INSERT INTO agents (id,project_id,role_id,name,runtime,created_at) VALUES(?,?,?,?,?,?)')
+      .run('lead', projectId, 'goose', '协调者', 'demo', nowIso());
+    const draft = createPlanDraft(db, projectId, 'lead', {title:'兼容已有分工',tasks:[
+      {key:'first',title:'开发',assignee:'阿堤'},
+      {key:'doc',title:'文档',assignee:'栗子',dependsOn:['first']},
+    ]});
+    const insert = db.prepare(`INSERT INTO tasks(id,project_id,code,title,brief,status,assignee_agent_id,depends_on,created_at,updated_at)
+      VALUES(?,?,?,?,'实际说明','todo',?,?,?,?)`);
+    insert.run('dev',projectId,'T-002','开发','agent-a','[]',nowIso(),nowIso());
+    insert.run('doc',projectId,'T-003','实际文档','agent-b','["dev"]',nowIso(),nowIso());
+    const preview = listPlanDrafts(db,projectId)[0].adoption!;
+    assert.deepEqual(preview.map(t=>t.id),['dev','doc']);
+    assert.throws(()=>approvePlanDraft(db,draft.id),/重叠/);
+    assert.throws(()=>approvePlanDraft(db,draft.id,new Date(),preview.slice().reverse()),/已变动/);
+    const result = approvePlanDraft(db,draft.id,new Date(),preview);
+    const tasks = listTaskSummaries(db,projectId).filter(t=>t.workOrderId===result.workOrderId);
+    assert.equal(tasks.length,2);
+    assert.equal(tasks.find(t=>t.id==='dev')?.brief,'实际说明');
+    assert.deepEqual(tasks.find(t=>t.id==='doc')?.dependsOn,['dev']);
+    assert.equal(result.applied.tasks[1].title,'实际文档');
+    assert.equal(listTaskSummaries(db,projectId).length,3);
+  } finally {
+    db.close();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
+
 test('计划草案会拒绝空草案、未知依赖、循环依赖与不在岗的同事', () => {
   const { dir, db } = fixture();
   try {

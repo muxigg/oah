@@ -3748,6 +3748,59 @@
   cursor: default;
 }
 
+.group-composer-tool.group-plan-toggle[aria-pressed="true"] {
+  color: var(--moss);
+  background: rgba(106,135,98,.16);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.group-plan {
+  width: min(620px, calc(100% - 46px));
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+.group-plan-step {
+  border-block-start: 1px solid rgba(70,103,78,.15);
+  margin-top: 8px;
+  padding-top: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.group-plan-step summary { cursor: pointer; }
+.group-plan-step strong, .group-review-row a { color: var(--moss); }
+.group-plan-step > div { padding: 8px 14px; color: var(--ink-2); }
+.group-plan-step p { margin: 3px 0; white-space: pre-wrap; }
+.group-plan-warning { font-size: 12px; color: var(--ink); background: rgba(207,157,67,.14); padding: 10px; }
+.group-review-row, .group-internal {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--ink-2);
+  padding-block: 8px;
+  font-size: 12px;
+}
+.group-review-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-review-row button, .group-review-row small { flex: none; }
+.group-internal { flex-direction: column; }
+.group-final-link { display: block; margin-block: 12px; text-decoration: none; }
+.group-quote {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  border: 0;
+  border-left: 2px solid currentColor;
+  background: rgba(106,135,98,.1);
+  color: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  cursor: pointer;
+}
+.group-version { display: block; margin-top: 10px; font-family: var(--font-mono); color: var(--moss); }
+.group-workorder-card .group-workorder-body { white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
+
 /* ------------------------------ work order delivery ------------------------- */
 
 .group-workorder-card {

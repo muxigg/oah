@@ -14,7 +14,6 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { openDatabase } from '../server/db';
 import { createPlanDraft } from '../server/planDrafts';
 import { createConfirmationRequest } from '../server/groupChat';
-import { syncWorkOrderForTask } from '../server/workOrders';
 
 const root = path.resolve(import.meta.dirname, '..');
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -567,7 +566,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.waitForURL(`${base}/tasks`);
     const scheduleProject = (await (await fetch(`${base}/api/bootstrap`)).json()).projects[0];
     const scheduleBundle = await (await fetch(`${base}/api/projects/${scheduleProject.id}`)).json();
-    const draftAgent = scheduleBundle.agents.find((agent: any) => !agent.retiredAt);
+    const draftAgent = scheduleBundle.agents.find((agent: any) => !agent.retiredAt && agent.runtime === 'demo');
     assert.ok(draftAgent, 'an active colleague is available for the draft');
     const seedDb = openDatabase(path.join(tmp, 'data'));
     const seededDraft = createPlanDraft(seedDb, scheduleProject.id, draftAgent.id, {
@@ -681,6 +680,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     const chatConfirmationCard = page.locator('.group-confirmation-card').filter({ hasText: '发布前要删除旧版接口吗？' });
     await chatConfirmationCard.waitFor();
+    assert.equal(await page.locator('.group-reply-context').count(), 0);
+    await chatConfirmationCard.getByRole('button', {name:'直接回复…'}).click();
     assert.match(await page.locator('.group-reply-context').innerText(), new RegExp(`正在回复 ${chatAgent.name}`));
     await page.getByLabel('群消息').fill('先保留旧接口，发布后再清理');
     await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -695,6 +696,22 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.waitForFunction((expected) => document.querySelectorAll('.group-rail-crew .group-rail-member').length === expected, activeMemberCount);
     assert.ok(activeMemberCount >= 3, 'the members card should list every active member without a cap');
 
+    // The earlier budget notification probe leaves a one-run cap. Assert that
+    // it now blocks chat too, then isolate this manual demo from automatic dispatch.
+    const planToggle = page.getByRole('button', { name: '先看计划', exact: true });
+    await planToggle.click();
+    assert.equal(await planToggle.getAttribute('aria-pressed'), 'true');
+    await planToggle.click();
+    assert.equal(await planToggle.getAttribute('aria-pressed'), 'false');
+    await page.getByLabel('群消息').fill('预算还有多少？');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await page.locator('.group-message.from-system').filter({hasText:'已到预算'}).waitFor();
+    for (const [endpoint, settings] of [['scheduling-config', {schedulerPaused:true}], ['budget', {budgetRuns:null}]] as const) {
+      const updated = await fetch(`${base}/api/projects/${scheduleProject.id}/${endpoint}`, {
+        method:'PATCH', headers:{'content-type':'application/json'}, body: JSON.stringify(settings),
+      });
+      assert.ok(updated.ok);
+    }
     await page.getByLabel('群消息').fill('大雁，群里现在最需要做什么？');
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await waitFor('coordinator auto reply arrives', async () => {
@@ -729,17 +746,28 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(orderTasks.length, 2);
     assert.ok(orderTasks.every((task: any) => task.workOrderId), 'approved plan tasks belong to a work order');
     assert.equal(orderTasks[0].workOrderId, orderTasks[1].workOrderId);
-    const finishOrderDb = openDatabase(path.join(tmp, 'data'));
-    for (const task of orderTasks) {
-      finishOrderDb.prepare("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?").run(new Date().toISOString(), task.id);
+    assert.equal(draftAgent.runtime, 'demo');
+    for (const task of orderTasks.sort((a:any,b:any) => a.code.localeCompare(b.code))) {
+      const endpoint = `${base}/api/tasks/${task.id}`;
+      const start = await fetch(endpoint+'/start',{ method:'POST' });
+      assert.equal(start.status,202,await start.text());
+      await waitFor('demo review handed back',async () => {
+        const detail = await (await fetch(endpoint)).json();
+        return detail.task.status === 'awaiting_review';
+      });
+      const approval = await fetch(endpoint+'/approve',{ method:'POST' });
+      assert.equal(approval.status,200,await approval.text());
     }
-    const deliveredOrder = syncWorkOrderForTask(finishOrderDb, orderTasks[0].id);
-    finishOrderDb.close();
-    assert.equal(deliveredOrder?.workOrder.title, '发布后的巡检安排');
+    await waitFor('coordinator delivery', async () => {
+      const chatNow = await (await fetch(`${base}/api/projects/${scheduleProject.id}/group-chat`)).json();
+      return chatNow.workOrders.some((o:any)=>o.status==='delivered' && o.title==='发布后的巡检安排');
+    });
     await page.reload();
     const workOrderCard = page.locator('.group-workorder-card').filter({ hasText: '发布后的巡检安排' });
     await workOrderCard.waitFor();
     assert.match(await workOrderCard.innerText(), /群委托最终交付/);
+    const leadName = orderBundle.agents.find((agent: any) => agent.id === chatCoordinatorId).name;
+    assert.equal(await workOrderCard.locator('.group-message-meta strong').innerText(), leadName);
     await page.waitForTimeout(900);
     await page.screenshot({ path: path.join(outDir, 'ui-work-order.png'), fullPage: true });
     await workOrderCard.getByRole('button', { name: '确认最终交付' }).click();

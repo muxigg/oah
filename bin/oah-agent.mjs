@@ -17,6 +17,11 @@ function usage(exitCode = 0) {
     '林地 · 协调者工具',
     '',
     '用法：',
+    '  node oah-agent.mjs send-message "进展"          发到当前任务群聊',
+    '  node oah-agent.mjs handoff "同事名" "产物说明"  交接给下游同事',
+    '  node oah-agent.mjs ask-agent "同事名" "问题"    等待同事答复',
+    '  node oah-agent.mjs report-blocker "阻塞原因"    等待协调者建议',
+    '  node oah-agent.mjs reply-message "消息ID" "答复" 关联原消息回复',
     '  node oah-agent.mjs team                         查看林地里的同事（名字、岗位、运行方式）',
     '  node oah-agent.mjs tasks                        查看任务板（编号、状态、负责人、前置依赖）',
     '  node oah-agent.mjs task T-004                   查看一项任务的说明、验收标准与最近交付摘要',
@@ -62,8 +67,9 @@ async function api(method, pathname, body) {
 
 function taskSummaryLine(task) {
   const owner = task.assignee?.name || '还没有指定同事';
+  const order = task.workOrderId ? '｜委托 ' + task.workOrderId : '';
   const waiting = task.dependsOn?.length ? `；等待：${task.dependsOn.join('、')}` : '';
-  return `${task.code} [${task.status}] ${task.title} — 负责人：${owner}${waiting}`;
+  return `${task.code} [${task.status}] ${task.title} — 负责人：${owner}${waiting}${order}`;
 }
 
 function readOption(argv, i, name) {
@@ -107,6 +113,24 @@ async function main() {
   if (!base || !token) {
     console.error('没有找到林地协作工具的环境变量。请只在工作台派发的协调者任务里使用这个命令。');
     process.exit(2);
+  }
+
+  if (['send-message','handoff','ask-agent','report-blocker','reply-message'].includes(command)) {
+    const directed = ['handoff','ask-agent','reply-message'].includes(command);
+    const target = directed ? args[1] : undefined;
+    const body = args.slice(directed ? 2 : 1).join(' ').trim();
+    if (!body || (directed && !target)) usage(2);
+    const result = await api('POST', '/api/agent-tools/messages', {action: command, target, body});
+    console.log('已发到群里，消息 ID ' + result.id);
+    if (!result.waiting) return;
+    for (;;) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      const response = await api('GET', '/api/agent-tools/messages/' + result.id);
+      if (response.waiting) continue;
+      if (!response.answer) throw new Error(response.error || '同事未能回复，请在交付说明中记录待办事项。');
+      console.log('同事的回答：' + response.answer);
+      return;
+    }
   }
 
   if (command === 'team') {
@@ -181,7 +205,7 @@ async function main() {
       ...(!Array.isArray(parsed) && parsed?.workOrderId ? { workOrderId: parsed.workOrderId } : {}),
     });
     for (const created of result.tasks) {
-      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}${created.workOrderId ? '｜已挂回群委托' : ''}`);
+      console.log(`已创建 ${created.code} · ${created.title}｜负责人：${created.assignee?.name || '未指定'}${created.dependsOn?.length ? `｜等待：${created.dependsOn.join('、')}` : ''}${created.workOrderId ? '｜已关联群委托' : ''}`);
     }
     return;
   }

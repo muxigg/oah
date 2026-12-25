@@ -88,6 +88,13 @@ test('大雁群聊 prompt 会带入最近消息、当前任务、计划草案与
     assert.match(prompt, /发布前检查计划/);
     assert.match(prompt, /propose-plan/);
     assert.match(prompt, /只输出一条要发到群里的回复正文/);
+    const trigger = { ...messages[0], body: '文字'.repeat(1500) + '保留末尾约束' };
+    const queued = buildGroupChatPrompt({
+      project, agent, role, trigger, messages: [trigger,...Array.from({length:30},(_,i) => ({...trigger, id: String(i), body: '未来消息'}))],
+      agents: [], tasks: [], pendingDrafts: [], workOrders: [],
+    });
+    assert.ok(queued.includes(trigger.body));
+    assert.doesNotMatch(queued, /未来消息/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -119,6 +126,7 @@ test('群委托子任务待验收时自动排队内审；尚未通过时保留�
     const message = listGroupChat(db, 'project-chat-run').messages.find((item) => item.authorAgentId === 'agent-goose' && item.kind === 'text');
     assert.ok(message);
     assert.match(message?.body ?? '', /大雁还没有内审通过/);
+    assert.equal(chat.recoverPendingWorkOrderReviews(),0,'completed reviews should not replay after restart');
     assert.match(message?.body ?? '', /彩排交付完成/);
   } finally {
     db.close();

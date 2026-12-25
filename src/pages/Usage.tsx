@@ -394,7 +394,7 @@ export default function UsagePage() {
         ) : (
           <div className="usage-run-list">
             {recentRuns.map((run) => (
-              <Link to={`/tasks/${run.taskId}`} key={run.id} className="usage-run-row">
+              <Link to={run.taskId ? `/tasks/${run.taskId}` : '/group'} key={run.id} className="usage-run-row">
                 <span className="usage-run-code">{run.taskCode}</span>
                 <span className="usage-run-title">{run.taskTitle}</span>
                 <span className="usage-run-agent">{run.agentName}</span>

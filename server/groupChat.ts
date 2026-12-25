@@ -28,6 +28,9 @@ function mapGroupMessage(row: any): GroupMessage {
     confirmationId: row.confirmation_id ?? null,
     workOrderId: row.work_order_id ?? null,
     replyToMessageId: row.reply_to_message_id ?? null,
+    draftId: row.draft_id ?? null,
+    teamAction: row.team_action ?? null,
+    planOnly: Boolean(row.plan_only),
     createdAt: row.created_at,
   };
 }
@@ -65,7 +68,7 @@ export function getConfirmationRequest(db: DB, id: string): ConfirmationRequest 
   return row ? mapConfirmation(row) : null;
 }
 
-function getGroupMessage(db: DB, id: string): GroupMessage | null {
+export function getGroupMessage(db: DB, id: string): GroupMessage | null {
   const row = db.prepare(`${MESSAGE_SELECT} WHERE m.id = ?`).get(id) as any;
   return row ? mapGroupMessage(row) : null;
 }
@@ -73,7 +76,12 @@ function getGroupMessage(db: DB, id: string): GroupMessage | null {
 export function listGroupChat(db: DB, projectId: string): GroupChatReport {
   const messages = (db.prepare(`${MESSAGE_SELECT} WHERE m.project_id = ? ORDER BY m.created_at ASC, m.rowid ASC`).all(projectId) as any[]).map(mapGroupMessage);
   const confirmations = (db.prepare(`${CONFIRMATION_SELECT} WHERE c.project_id = ? ORDER BY c.created_at ASC`).all(projectId) as any[]).map(mapConfirmation);
-  return { messages, confirmations, workOrders: listWorkOrders(db, projectId) };
+  const turns = db.prepare("SELECT kind, task_id, work_order_id FROM chat_turns WHERE project_id=? AND status IN ('queued','running')").all(projectId);
+  return {
+    messages, confirmations, workOrders: listWorkOrders(db, projectId),
+    reviewing: turns.filter(t => t.kind === 'review').map(t => String(t.task_id)),
+    summarizing: turns.filter(t => t.kind === 'delivery').map(t => String(t.work_order_id)),
+  };
 }
 
 export interface ConfirmationInput {
@@ -133,11 +141,15 @@ export interface KeeperMessageInput {
   body: string;
   mentions?: string[];
   replyToConfirmationId?: string | null;
+  requestId?: string;
+  planOnly?: boolean;
+  workOrderId?: string;
 }
 
 export interface KeeperMessageResult {
   message: GroupMessage;
-  routedTo: 'coordinator' | 'agent' | 'confirmation';
+  routedTo: 'coordinator' | 'agent' | 'confirmation' | 'plan';
+  duplicate?: boolean;
   task?: Task;
   confirmation?: ConfirmationRequest;
 }
@@ -146,6 +158,16 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
   const body = String(input.body || '').trim();
   if (!body) throw new HttpError(400, '请写点内容再发送。');
   if (body.length > 4000) throw new HttpError(400, '一条群消息不要超过 4,000 个字。');
+  if (input.requestId) {
+    const prior = db.prepare(`${MESSAGE_SELECT} WHERE m.project_id=? AND m.request_id=?`).get(projectId, input.requestId);
+    if (prior) {
+      const message = mapGroupMessage(prior);
+      if (message.body !== body || message.planOnly !== Boolean(input.planOnly) ||
+          message.confirmationId !== (input.replyToConfirmationId ?? null) ||
+          JSON.stringify(message.mentions) !== JSON.stringify([...new Set(input.mentions || [])])) throw new HttpError(409, '请求编号已被另一条群消息使用。');
+      return { message, duplicate: true, routedTo: message.taskId ? 'agent' : message.confirmationId ? 'confirmation' : message.draftId ? 'plan' : 'coordinator' };
+    }
+  }
   const mentionIds = [...new Set((input.mentions || []).filter((id): id is string => typeof id === 'string' && id.length > 0))];
   const mentionedAgents = mentionIds.map((id) => {
     const agent = getAgent(db, id);
@@ -154,6 +176,7 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
     return agent;
   });
   const nonCoordinator = mentionedAgents.filter((agent) => getRole(db, agent.roleId)?.species !== 'goose');
+  if (input.planOnly && (nonCoordinator.length || input.replyToConfirmationId)) throw new HttpError(400, '仅在交给协调者时可以选择先看计划。');
   if (nonCoordinator.length > 1) {
     throw new HttpError(400, '一条消息只能直接派给一位同事；要多人协作，请交给大雁拆解。');
   }
@@ -167,6 +190,7 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
     if (!titleText) throw new HttpError(400, `请写清要交给 ${assignee.name} 的任务。`);
     const title = titleText.length > 100 ? `${titleText.slice(0, 99)}…` : titleText;
     const taskId = randomUUID();
+    const messageId = randomUUID();
     let code = '';
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -175,20 +199,15 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
         `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, '', ?, 'normal', 'todo', '[]', ?, ?)`,
       ).run(taskId, projectId, code, title, body, assignee.id, stamp, stamp);
+      db.prepare(
+        `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, task_id, created_at, request_id)
+         VALUES (?, ?, 'keeper', 'task', ?, ?, ?, ?, ?)`,
+      ).run(messageId, projectId, body, JSON.stringify(mentionIds), taskId, stamp, input.requestId ?? null);
       db.exec('COMMIT');
     } catch (error) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        /* transaction may already be closed */
-      }
+      db.exec('ROLLBACK');
       throw error;
     }
-    const messageId = randomUUID();
-    db.prepare(
-      `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, task_id, created_at)
-       VALUES (?, ?, 'keeper', 'task', ?, ?, ?, ?)`,
-    ).run(messageId, projectId, body, JSON.stringify(mentionIds), taskId, stamp);
     addActivity(db, projectId, 'task', `护林人 @${assignee.name} 派发了任务「${title}」。`, { agentId: assignee.id, taskId, at: stamp });
     return { message: getGroupMessage(db, messageId)!, routedTo: 'agent', task: getTask(db, taskId) ?? undefined };
   }
@@ -197,14 +216,15 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
     const confirmation = getConfirmationRequest(db, input.replyToConfirmationId);
     if (!confirmation || confirmation.projectId !== projectId) throw new HttpError(404, '这条确认问题已经不存在了。');
     if (confirmation.status !== 'pending') throw new HttpError(409, '这条确认已经回答过了。');
+    if (!confirmation.allowFreeText && !confirmation.options.includes(body)) throw new HttpError(400, '请使用确认卡上的选项。');
     const confirmationMessage = db.prepare("SELECT id FROM group_messages WHERE confirmation_id = ? AND kind = 'confirmation' ORDER BY created_at ASC LIMIT 1").get(confirmation.id) as any;
     const messageId = randomUUID();
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare(
-        `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, confirmation_id, reply_to_message_id, created_at)
-         VALUES (?, ?, 'keeper', 'text', ?, '[]', ?, ?, ?)`,
-      ).run(messageId, projectId, body, confirmation.id, confirmationMessage?.id ?? null, stamp);
+        `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, confirmation_id, reply_to_message_id, created_at, request_id)
+         VALUES (?, ?, 'keeper', 'text', ?, '[]', ?, ?, ?, ?)`,
+      ).run(messageId, projectId, body, confirmation.id, confirmationMessage?.id ?? null, stamp, input.requestId ?? null);
       db.prepare("UPDATE confirmation_requests SET status = 'answered', answer = ?, answer_message_id = ?, answered_at = ? WHERE id = ?").run(body, messageId, stamp, confirmation.id);
       db.exec('COMMIT');
     } catch (error) {
@@ -221,9 +241,9 @@ export function postKeeperMessage(db: DB, projectId: string, input: KeeperMessag
 
   const messageId = randomUUID();
   db.prepare(
-    `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, created_at)
-     VALUES (?, ?, 'keeper', 'text', ?, ?, ?)`,
-  ).run(messageId, projectId, body, JSON.stringify(mentionIds), stamp);
+    `INSERT INTO group_messages (id, project_id, author_type, kind, body, mentions, created_at, request_id, work_order_id, plan_only)
+     VALUES (?, ?, 'keeper', 'text', ?, ?, ?, ?, ?, ?)`,
+  ).run(messageId, projectId, body, JSON.stringify(mentionIds), stamp, input.requestId ?? null, input.workOrderId ?? null, input.planOnly ? 1 : 0);
   return { message: getGroupMessage(db, messageId)!, routedTo: 'coordinator' };
 }
 

@@ -360,7 +360,28 @@ export function openDatabase(dir: string): DB {
   if (!chatTurnColumns.some((column) => column.name === 'work_order_id')) {
     db.exec('ALTER TABLE chat_turns ADD COLUMN work_order_id TEXT');
   }
-  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_work_order ON tasks(work_order_id)');
+  // Nullable references keep existing local boards and archived conversations readable.
+  for (const [table, columns] of Object.entries({
+    tasks: ['pending_feedback TEXT', 'revisions INTEGER NOT NULL DEFAULT 0', 'reviewed_sha TEXT'],
+    plan_drafts: ['source_message_id TEXT'],
+    work_orders: ['source_message_id TEXT', 'delivery_sha TEXT'],
+    group_messages: ['request_id TEXT', 'run_id TEXT', 'draft_id TEXT', 'team_action TEXT', 'plan_only INTEGER NOT NULL DEFAULT 0'],
+    confirmation_requests: ['run_id TEXT'],
+    chat_turns: ['review_outcome TEXT', 'subject_run_id TEXT', 'subject_sha TEXT', 'total_tokens INTEGER', 'runtime TEXT', 'model TEXT'],
+  })) {
+    const names = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(row => row.name));
+    for (const column of columns) {
+      if (!names.has(column.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+    }
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_tasks_work_order ON tasks(work_order_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_group_request ON group_messages(project_id, request_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_order_source ON work_orders(project_id, source_message_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_source ON plan_drafts(project_id, source_message_id);
+    CREATE INDEX IF NOT EXISTS idx_turn_subject ON chat_turns(task_id, kind, subject_run_id);
+    CREATE INDEX IF NOT EXISTS idx_turn_queue ON chat_turns(project_id, status, created_at);
+  `);
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];
   if (!agentColumns.some((column) => column.name === 'retired_at')) {
     db.exec('ALTER TABLE agents ADD COLUMN retired_at TEXT');

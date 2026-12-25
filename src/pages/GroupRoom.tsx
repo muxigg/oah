@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, AtSign, ClipboardPlus, LoaderCircle, Send, Sparkles, UserPlus, X } from 'lucide-react';
-import type { Agent, ConfirmationRequest, GroupMessage, Task, WorkOrder } from '../../shared/types';
+import type { Agent, ConfirmationRequest, GroupMessage, PlanDraft, Task, WorkOrder } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle, useScheduling, useUsageReport } from '../data';
 import { useUi } from '../ui-context';
@@ -10,6 +10,8 @@ import { roleForAgent } from '../lib/agents';
 import { formatCost, formatDate, timeAgo } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { FieldStamp } from '../components/FieldStamp';
+import { GroupPlan } from '../components/GroupPlan';
+import { Prose } from '../components/Prose';
 import { GroupTabs } from '../components/GroupTabs';
 
 const TASK_STATUS: Record<string, string> = {
@@ -22,7 +24,7 @@ const TASK_STATUS: Record<string, string> = {
 
 interface SendMessageResult {
   message: GroupMessage;
-  routedTo: 'coordinator' | 'agent' | 'confirmation';
+  routedTo: 'coordinator' | 'agent' | 'confirmation' | 'plan';
   task?: Task;
   confirmation?: ConfirmationRequest;
 }
@@ -54,10 +56,13 @@ export default function GroupRoom() {
   const usage = useUsageReport(currentProjectId);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
+  const [planOnly, setPlanOnly] = useState(false);
   const [replyId, setReplyId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const request = useRef<{ key: string; id: string } | null>(null);
+  const { hash } = useLocation();
 
   const agents = bundle.data?.agents ?? [];
   const activeAgents = agents.filter((agent) => !agent.retiredAt);
@@ -65,9 +70,11 @@ export default function GroupRoom() {
   const coordinator = activeAgents.find((agent) => roleForAgent(agent, roles)?.species === 'goose') ?? null;
   const coordinatorRole = coordinator ? roleForAgent(coordinator, roles) : null;
   const pending = useMemo(() => (chat.data?.confirmations ?? []).filter((item) => item.status === 'pending'), [chat.data?.confirmations]);
-  const pendingKey = pending.map((item) => item.id).join(',');
+
   const pendingPlans = (scheduling.data?.planDrafts ?? []).filter((draft) => draft.status === 'pending');
-  const awaitingTasks = (bundle.data?.tasks ?? []).filter((task) => task.status === 'awaiting_review');
+  const awaitingTasks = (bundle.data?.tasks ?? []).filter(task => task.status === 'awaiting_review' && !task.workOrderId);
+  const internal = (bundle.data?.tasks ?? []).filter(task => task.status === 'awaiting_review' && task.workOrderId);
+  const deliveries = (chat.data?.workOrders ?? []).filter(order => order.status === 'delivered');
   const allTasks = [...(bundle.data?.tasks ?? []), ...(bundle.data?.archivedTasks ?? [])];
   const liveTasks = bundle.data?.tasks ?? [];
   const taskCounts = {
@@ -81,19 +88,28 @@ export default function GroupRoom() {
     .sort((a, b) => (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) || a.code.localeCompare(b.code))
     .slice(0, 3);
   const activeOrders = (chat.data?.workOrders ?? []).filter((order) => order.status === 'active' || order.status === 'rework');
-  const pendingActionCount = pending.length + pendingPlans.length + awaitingTasks.length;
+  const pendingActionCount = pending.length + pendingPlans.length + awaitingTasks.length + deliveries.length;
   const thisMonth = usage.data?.thisMonth;
 
   useEffect(() => {
-    setReplyId((current) => {
-      if (current && pending.some((item) => item.id === current)) return current;
-      return pending.length ? pending[pending.length - 1].id : null;
-    });
-  }, [pendingKey]); // only react when the waiting set changes, not while the keeper is typing
+    setReplyId(null);
+    setDraft('');
+    setPlanOnly(false);
+  }, [currentProjectId]);
 
   useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [chat.data?.messages.length]);
+    if (replyId && !pending.some(item => item.id === replyId)) {
+      // Never silently send a stale confirmation as a new work request.
+      setReplyId(null);
+      setDraft('');
+    }
+  }, [pending, replyId]);
+
+  useEffect(() => {
+    const target = hash && document.getElementById(hash.slice(1));
+    if (target) target.scrollIntoView({block:'center'});
+    else if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [hash, chat.data?.messages.length, pendingPlans.length, currentProjectId]);
 
   const replyTarget = replyId ? pending.find((item) => item.id === replyId) ?? null : null;
   const mentionMatch = draft.match(/(?:^|\s)@([^\s@]*)$/);
@@ -133,6 +149,9 @@ export default function GroupRoom() {
 
   const { project } = bundle.data;
   const messages = chat.data.messages;
+  const messageById = new Map(messages.map(m => [m.id,m]));
+  const planById = new Map(pendingPlans.map(plan => [plan.id,plan]));
+  const linkedPlans = new Set(messages.map(m => m.draftId));
   const pendingById = new Map(chat.data.confirmations.map((item) => [item.id, item]));
   const workOrderById = new Map(chat.data.workOrders.map((item) => [item.id, item]));
   const taskById = new Map(allTasks.map((task) => [task.id, task]));
@@ -152,15 +171,22 @@ export default function GroupRoom() {
     const body = text.trim();
     if (!body || busy) return;
     const mentions = quickConfirmationId ? [] : activeAgents.filter((agent) => body.includes(`@${agent.name}`)).map((agent) => agent.id);
-    const targetConfirmationId = quickConfirmationId ?? (mentions.length === 0 ? replyId : undefined);
+    const targetConfirmationId = quickConfirmationId ?? (mentions.length === 0 ? replyTarget?.id : undefined);
+    const requirePlan = planOnly && !targetConfirmationId && !mentions.length;
+    const key = JSON.stringify([project.id,body,mentions,targetConfirmationId,requirePlan]);
+    if (request.current?.key !== key) request.current = {key, id:crypto.randomUUID()};
     setBusy(true);
     try {
       const result = await api<SendMessageResult>('POST', `/api/projects/${project.id}/messages`, {
         body,
         mentions,
         replyToConfirmationId: targetConfirmationId ?? undefined,
+        requestId: request.current.id,
+        planOnly: requirePlan,
       });
+      request.current = null;
       if (!quickConfirmationId) {
+        setPlanOnly(false);
         setDraft('');
         setReplyId(null);
       }
@@ -170,8 +196,6 @@ export default function GroupRoom() {
         toast(`已派发给 ${owner?.name ?? '同事'}：${result.task.title}`, 'success');
       } else if (result.routedTo === 'confirmation') {
         toast('回答已记录，等同事继续处理。', 'success');
-      } else {
-        toast('消息已发到群里。', 'success');
       }
     } catch (error) {
       toast(errorMessage(error), 'error');
@@ -180,11 +204,31 @@ export default function GroupRoom() {
     }
   }
 
-  async function confirmDelivery(orderId: string) {
+  async function act(path: string, body: object, success: string) {
     if (busy) return;
     setBusy(true);
     try {
-      await api('POST', `/api/work-orders/${orderId}/accept`, {});
+      await api('POST',path,body);
+      await refresh();
+      toast(success,'success');
+    } catch (error) {
+      toast(errorMessage(error),'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function decide(plan: PlanDraft, approve: boolean) {
+    if (approve && plan.adoption && !window.confirm(`保留 ${plan.adoption.map(t=>t.code).join('、')} 的实际内容并交由协调者接管？系统将继续内审和调度，不会创建重复任务。`)) return;
+    void act(`/api/plan-drafts/${plan.id}/${approve ? 'approve' : 'dismiss'}`,
+      approve ? {adopt: plan.adoption} : {}, !approve ? '已忽略计划。' : plan.adoption ? '已接管已有任务。' : '计划已启用。');
+  }
+
+  async function confirmDelivery(orderId: string, messageId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api('POST', `/api/work-orders/${orderId}/accept`, {messageId});
       await refresh();
       toast('最终交付已确认验收。', 'success');
     } catch (error) {
@@ -194,7 +238,7 @@ export default function GroupRoom() {
     }
   }
 
-  async function returnDelivery(orderId: string) {
+  async function returnDelivery(orderId: string, messageId: string) {
     if (busy) return;
     const feedback = window.prompt('请写下哪些地方需要返工（会发给大雁安排修复）：', '');
     if (feedback === null) return;
@@ -204,7 +248,7 @@ export default function GroupRoom() {
     }
     setBusy(true);
     try {
-      await api('POST', `/api/work-orders/${orderId}/return`, { feedback });
+      await api('POST', `/api/work-orders/${orderId}/return`, { feedback, messageId });
       await refresh();
       toast('已退回返工，大雁会安排修复。', 'success');
     } catch (error) {
@@ -250,11 +294,14 @@ export default function GroupRoom() {
       if (!confirmation) return null;
       return <ConfirmationCard confirmation={confirmation} message={message} />;
     }
+    const plan = message.draftId && planById.get(message.draftId);
+    if (plan && message.authorType === 'agent') return <GroupPlan plan={plan} tasks={allTasks} agents={agents} busy={busy} decide={decide} />;
+    const original = message.replyToMessageId && messageById.get(message.replyToMessageId);
     const authorRole = message.authorAgentId ? agents.find((agent) => agent.id === message.authorAgentId) : null;
     const authorRoleMeta = authorRole ? roleForAgent(authorRole, roles) : null;
     const linkedTask = message.kind === 'task_update' && message.taskId ? taskById.get(message.taskId) : null;
     return (
-      <div className={`group-message ${message.authorType === 'keeper' ? 'from-keeper' : message.authorType === 'agent' ? 'from-agent' : 'from-system'} ${message.kind === 'task' ? 'is-task' : ''} ${message.kind === 'task_update' ? 'is-task-update' : ''}`}>
+      <div id={`message-${message.id}`} className={`group-message ${message.authorType === 'keeper' ? 'from-keeper' : message.authorType === 'agent' ? 'from-agent' : 'from-system'} ${message.kind === 'task' ? 'is-task' : ''} ${message.kind === 'task_update' ? 'is-task-update' : ''}`}>
         {message.authorType === 'agent' && authorRoleMeta ? (
           <AnimalPortrait species={authorRoleMeta.species} size={32} decorative />
         ) : (
@@ -267,7 +314,9 @@ export default function GroupRoom() {
             <time dateTime={message.createdAt}>{timeAgo(message.createdAt)}</time>
           </div>
           <div className="group-message-bubble">
-            <span>{message.body}</span>
+            {original && <button type="button" className="group-quote" onClick={() => document.getElementById('message-' + original.id)?.scrollIntoView({block:'center'})}>
+              {original.authorName} · {original.body.slice(0,80)}</button>}
+            {message.planOnly && <small>先看计划 · </small>}<span>{message.body}</span>
           </div>
           {message.kind === 'task' && message.taskId ? <TaskCardInline taskId={message.taskId} /> : null}
           {linkedTask ? <Link to={`/tasks/${linkedTask.id}`} className="group-message-task-link">查看 {linkedTask.code} 任务 →</Link> : null}
@@ -292,7 +341,7 @@ export default function GroupRoom() {
   function ConfirmationCard({ confirmation, message }: { confirmation: ConfirmationRequest; message: GroupMessage }) {
     const asker = agentById.get(confirmation.agentId);
     return (
-      <div className={`group-confirmation-card ${confirmation.status === 'pending' ? 'is-pending' : 'is-answered'} ${replyId === confirmation.id ? 'is-selected' : ''}`}>
+      <div id={`message-${message.id}`} className={`group-confirmation-card ${confirmation.status === 'pending' ? 'is-pending' : 'is-answered'} ${replyId === confirmation.id ? 'is-selected' : ''}`}>
         <div className="group-message-meta">
           <strong>{confirmation.agentName}</strong>
           <span>{asker ? roleForAgent(asker, roles)?.title : '同事'} · 需要你确认</span>
@@ -308,7 +357,7 @@ export default function GroupRoom() {
             {confirmation.allowFreeText ? <button type="button" className="text-button" disabled={busy} onClick={() => startReply(confirmation)}>直接回复…</button> : null}
           </div>
         ) : (
-          <p className="group-confirmation-answer">你的回答：{confirmation.answer}</p>
+          <p className="group-confirmation-answer">{confirmation.status === 'dismissed' ? '本轮等待已结束' : '你的回答：' + confirmation.answer}</p>
         )}
         {confirmation.taskId ? <Link to={`/tasks/${confirmation.taskId}`} className="text-link group-confirmation-task">相关任务 {taskById.get(confirmation.taskId)?.code ?? ''} →</Link> : null}
       </div>
@@ -323,7 +372,7 @@ export default function GroupRoom() {
     const isDelivered = isCurrentDelivery && order.status === 'delivered';
     const isAccepted = isCurrentDelivery && order.status === 'accepted';
     return (
-      <div className={`group-workorder-card ${isAccepted ? 'is-accepted' : isDelivered ? 'is-delivered' : 'is-returned'}`}>
+      <div id={`message-${message.id}`} className={`group-workorder-card ${isAccepted ? 'is-accepted' : isDelivered ? 'is-delivered' : 'is-returned'}`}>
         <div className="group-message-meta">
           {lead && leadRole ? <AnimalPortrait species={leadRole.species} size={28} decorative /> : null}
           <strong>{order.leadAgentName}</strong>
@@ -333,7 +382,8 @@ export default function GroupRoom() {
         <div className="group-workorder-kicker">{isCurrentDelivery ? 'FINAL DELIVERY · 群委托最终交付' : 'HISTORICAL DELIVERY · 已退回返工的交付'}</div>
         <h3>{order.title}</h3>
         {order.summary ? <p className="group-workorder-summary">{order.summary}</p> : null}
-        <p className="group-workorder-body">{message.body}</p>
+        <Prose className="group-workorder-body" text={message.body} />
+        {isCurrentDelivery && order.deliverySha && <small className="group-version">集成版本 {order.deliverySha.slice(0,10)}</small>}
         <div className="group-workorder-tasks">
           {orderTasks.map((task) => (
             <Link key={task.id} to={`/tasks/${task.id}`} className="group-workorder-task">
@@ -345,8 +395,8 @@ export default function GroupRoom() {
           <div className="group-workorder-actions">
             <span>请先核对测试与验收结论；还有未修问题就退回返工，确认无误后再最终验收。</span>
             <div className="group-workorder-action-buttons">
-              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void returnDelivery(order.id)}>退回返工</button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmDelivery(order.id)}>
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void returnDelivery(order.id,message.id)}>退回返工</button>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmDelivery(order.id,message.id)}>
                 {busy ? <LoaderCircle size={14} className="spin" /> : null} 确认最终交付
               </button>
             </div>
@@ -404,8 +454,8 @@ export default function GroupRoom() {
                 <FieldStamp size={106} />
                 <h2>把想做的事，直接说给群里。</h2>
                 <p>
-                  没有 @ 时，<strong>{coordinator?.name ?? '协调者'}</strong> 会读你的消息、提出计划；<br />
-                  输入 <kbd>@</kbd> 选中同事，可以直接派任务。有同事在等你确认时，直接回复就会回到提问的人。
+                  没有 @ 时，<strong>{coordinator?.name ?? '协调者'}</strong> 会根据需求答复或安排协作，<br />
+                  输入 <kbd>@</kbd> 选中同事，可以直接派任务。点击确认卡可回复提问的同事。
                 </p>
                 <div className="group-prompt-chips">
                   <button
@@ -435,12 +485,14 @@ export default function GroupRoom() {
                 );
               })
             )}
+            {pendingPlans.filter(plan => !linkedPlans.has(plan.id)).map(plan =>
+              <GroupPlan key={plan.id} plan={plan} tasks={allTasks} agents={agents} busy={busy} decide={decide} />)}
             {chat.data.coordinatorReplying ? (
               <div className="group-message from-agent group-coordinator-typing" role="status" aria-live="polite">
                 {coordinator && coordinatorRole ? <AnimalPortrait species={coordinatorRole.species} size={36} decorative /> : <span className="group-message-mark">雁</span>}
                 <div className="group-message-copy">
                   <div className="group-message-meta"><strong>{coordinator?.name ?? '协调者'}</strong><span>正在看群消息</span></div>
-                  <div className="group-typing-bubble"><i /><i /><i /><span>正在整理回复…</span></div>
+                  <div className="group-typing-bubble"><i /><i /><i /><span>{chat.data.summarizing?.length ? '正在汇总最终交付…' : chat.data.reviewing?.length ? '正在内审…' : '正在整理回复…'}</span></div>
                 </div>
               </div>
             ) : null}
@@ -483,12 +535,16 @@ export default function GroupRoom() {
                   <button type="button" className="group-composer-tool" onClick={() => openDialog({ type: 'new-task' })}>
                     <ClipboardPlus size={15} /> 发布任务
                   </button>
+                  {!replyTarget && !hasMention && <button type="button" className="group-composer-tool group-plan-toggle"
+                    aria-pressed={planOnly} onClick={() => setPlanOnly(v => !v)}>
+                    <Sparkles size={14} /> 先看计划
+                  </button>}
                   <span className="group-composer-hint">
                     {hasMention
-                      ? '发送后会直接创建并指派任务。'
+                      ? '交给指定同事，普通任务由你验收。'
                       : replyTarget
                         ? `直接发送会回复 ${replyTarget.agentName}；输入 @ 可以改发给别人。`
-                        : `没有 @ 时会交给 ${coordinator?.name ?? '协调者'}；@ 同事可以直接派单。`}
+                        : planOnly ? '先审阅计划，确认后再开工。' : `交给 ${coordinator?.name ?? '协调者'}，明确需求可直接开工。`}
                   </span>
                 </div>
                 <button type="submit" className="btn btn-primary group-send-button" disabled={busy || !draft.trim()}>
@@ -520,6 +576,17 @@ export default function GroupRoom() {
                 <ArrowUpRight size={13} />
               </Link>
             ) : null}
+            {internal.map(t => <div key={t.id} className="group-review-row">
+              <Link to={`/tasks/${t.id}`}>{t.code} · {chat.data?.reviewing?.includes(t.id) ? '协调者内审中' : '等待内审处理'}</Link>
+              {!chat.data?.reviewing?.includes(t.id) && <button className="text-button" disabled={busy}
+                onClick={() => void act(`/api/tasks/${t.id}/review`,{},'已请求重新内审。')}>重新内审</button>}
+            </div>)}
+            {activeOrders.filter(o => o.status==='active' && o.taskIds.length && o.taskIds.every(id=>taskById.get(id)?.status==='done')).map(o =>
+              <div key={o.id} className="group-review-row">
+                <span>{o.title}</span>
+                {chat.data?.summarizing?.includes(o.id) ? <small>正在汇总</small> : <button className="text-button" disabled={busy}
+                  onClick={() => void act(`/api/work-orders/${o.id}/summarize`,{},'已安排重新汇总。')}>重新汇总</button>}
+              </div>)}
             {focusTasks.length > 0 ? (
               <div className="group-rail-task-list">
                 {focusTasks.map((task) => {
@@ -554,6 +621,12 @@ export default function GroupRoom() {
                 </div>
                 <span className="group-rail-count">{pendingActionCount}</span>
               </div>
+              {deliveries.length > 0 && <div className="group-rail-attention-group">
+                <div className="group-rail-attention-label">最终交付</div>
+                {deliveries.map(order => <button key={order.id} className="group-attention-item" onClick={() => document.getElementById('message-' + order.deliveryMessageId)?.scrollIntoView({block:'center'})}>
+                  <span className="group-attention-mark is-delivery">验</span><span><strong>{order.title}</strong><small>查看最终成果并验收</small></span>
+                </button>)}
+              </div>}
               {pending.length > 0 ? (
                 <div className="group-rail-attention-group">
                   <div className="group-rail-attention-label">同事在等你确认</div>
@@ -569,10 +642,10 @@ export default function GroupRoom() {
                 <div className="group-rail-attention-group">
                   <div className="group-rail-attention-label">大雁递来的计划</div>
                   {pendingPlans.slice(0, 2).map((draft) => (
-                    <Link key={draft.id} to="/tasks?schedule=1" className="group-attention-item">
+                    <button type="button" key={draft.id} className="group-attention-item" onClick={() => document.getElementById('plan-' + draft.id)?.scrollIntoView({block:'center'})}>
                       <span className="group-attention-mark is-plan">策</span>
                       <span><strong>{draft.title}</strong><small>{draft.agentName} 提议 · {draft.tasks.length} 项任务 · {draft.schedules.length} 条定时计划</small></span>
-                    </Link>
+                    </button>
                   ))}
                 </div>
               ) : null}
@@ -605,7 +678,7 @@ export default function GroupRoom() {
               <div><span>Token 用量</span><strong>{compactTokens(thisMonth?.totalTokens)}</strong></div>
               <div><span>费用记录</span><strong>{thisMonth && thisMonth.costAvailableRuns > 0 ? formatCost(thisMonth.costUsd) : '—'}</strong></div>
             </div>
-            <p className="group-rail-note">这里统计任务运行；群聊回复与内审轮暂未接入账本。</p>
+            <p className="group-rail-note">含任务、群聊、同事答复、内审和最终汇总。</p>
           </section>
 
           <section className="paper-sheet group-rail-card group-rail-crew">

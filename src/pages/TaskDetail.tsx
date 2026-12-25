@@ -307,7 +307,7 @@ function DiffPanel({
           {diff.ahead > 0 ? (
             <div className="diff-commit-count">
               <GitCommitHorizontal size={14} /> 任务分支上有 {diff.ahead} 个提交
-        {!task.archivedAt && task.status === 'awaiting_review' ? ' · 验收通过后会一起合入主分支' : ''}
+        {!task.archivedAt && task.status === 'awaiting_review' ? (task.workOrderId ? ' · 内审通过后合入集成分支' : ' · 验收通过后会一起合入主分支') : ''}
             </div>
           ) : null}
           {reviewComments.length > 0 || canComment ? (
@@ -746,7 +746,7 @@ export default function TaskDetailPage() {
             <>
               <button type="button" className="btn btn-primary btn-large" disabled={busy !== null} onClick={handleApprove}>
                 {busy === 'approve' ? <LoaderCircle size={18} className="spin" /> : <Check size={18} />}
-                {diff.hasChanges ? '验收通过并合并' : '验收通过'}
+                {task.workOrderId ? '人工通过内审' : diff.hasChanges ? '验收通过并合并' : '验收通过'}
               </button>
               <button
                 type="button"
@@ -758,7 +758,7 @@ export default function TaskDetailPage() {
                 <MessageSquareText size={16} /> 退回修改
               </button>
               <span className="task-actions-hint">
-                {diff.hasChanges
+                {task.workOrderId ? '此操作会代替协调者通过本项内审。改动只进入集成分支，仍需最终确认。' : diff.hasChanges
                   ? `验收通过后，会把任务分支合入 ${task.baseBranch || project.baseBranch}。`
                   : '这一轮没有文件改动；验收通过会直接标记完成。'}
               </span>

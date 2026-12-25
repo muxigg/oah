@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { PlanDraft, PlanDraftApplied, PlanDraftSchedule, PlanDraftTask } from '../shared/types';
-import { getAgent, listActiveAgents, listTaskSummaries, nextTaskCode, nowIso, type DB } from './db';
+import type { PlanDraft, PlanDraftApplied, PlanDraftSchedule, PlanDraftTask, Task } from '../shared/types';
+import { getAgent, getProject, getRole, listActiveAgents, listTaskSummaries, mapTask, nextTaskCode, nowIso, type DB } from './db';
+import { validateTaskBranch } from './git';
 import { HttpError } from './errors';
 import { nextScheduleRun } from './scheduleTime';
 
@@ -156,6 +157,7 @@ function mapPlanDraft(row: any): PlanDraft {
     projectId: row.project_id,
     agentId: row.agent_id ?? null,
     agentName: row.agent_name || '一位同事',
+    sourceMessageId: row.source_message_id ?? null,
     title: row.title,
     summary: row.summary || '',
     tasks: Array.isArray(payload.tasks) ? payload.tasks : [],
@@ -169,10 +171,35 @@ function mapPlanDraft(row: any): PlanDraft {
 
 const DRAFT_SELECT = `SELECT d.*, a.name AS agent_name FROM plan_drafts d LEFT JOIN agents a ON a.id = d.agent_id`;
 
+// Only offer a *preview* for a complete, unambiguous legacy batch. Never attach by title alone.
+function adoptionCandidates(draft: PlanDraft, candidates: Task[]) {
+  if (draft.status !== 'pending' || !draft.tasks.length || draft.schedules.length) return;
+  const tasks = candidates
+    .filter(t => !t.workOrderId && !t.archivedAt && t.createdAt >= draft.createdAt)
+    .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
+  const matches = [];
+  for (let i = 0; i + draft.tasks.length <= tasks.length; i++) {
+    const batch = tasks.slice(i, i + draft.tasks.length);
+    const ids = new Map(draft.tasks.map((spec, index) => [spec.key, batch[index].id]));
+    if (batch.filter((t, j) => t.title === draft.tasks[j].title).length < Math.ceil(batch.length / 2)) continue;
+    if (batch.every((t, j) => {
+      const spec = draft.tasks[j];
+      return t.assigneeAgentId === spec.assigneeAgentId && spec.dependsOn.length === t.dependsOn.length &&
+        spec.dependsOn.every(key => t.dependsOn.includes(ids.get(key) ?? ''));
+    })) matches.push(batch);
+  }
+  if (matches.length > 1) return [];
+  return matches[0]?.map(({ id, code, title, updatedAt }) => ({ id, code, title, updatedAt }));
+}
+
 export function listPlanDrafts(db: DB, projectId: string, limit = 20): PlanDraft[] {
-  return (
-    db.prepare(`${DRAFT_SELECT} WHERE d.project_id = ? ORDER BY CASE WHEN d.status = 'pending' THEN 0 ELSE 1 END, d.created_at DESC LIMIT ?`).all(projectId, limit) as any[]
-  ).map(mapPlanDraft);
+  const drafts = db.prepare(`${DRAFT_SELECT} WHERE d.project_id = ?
+    ORDER BY CASE WHEN d.status = 'pending' THEN 0 ELSE 1 END, d.created_at DESC LIMIT ?`)
+    .all(projectId, limit).map(mapPlanDraft);
+  if (!drafts.some(d => d.status === 'pending' && d.tasks.length && !d.schedules.length)) return drafts;
+  const candidates = db.prepare(`SELECT * FROM tasks WHERE project_id = ? AND work_order_id IS NULL AND archived_at IS NULL`)
+    .all(projectId).map(mapTask);
+  return drafts.map(draft => ({ ...draft, adoption: adoptionCandidates(draft, candidates) }));
 }
 
 export function getPlanDraft(db: DB, draftId: string): PlanDraft | null {
@@ -180,7 +207,14 @@ export function getPlanDraft(db: DB, draftId: string): PlanDraft | null {
   return row ? mapPlanDraft(row) : null;
 }
 
-export function createPlanDraft(db: DB, projectId: string, agentId: string, input: unknown): PlanDraft {
+export function createPlanDraft(db: DB, projectId: string, agentId: string, input: unknown, sourceMessageId?: string): PlanDraft {
+  if (sourceMessageId) {
+    const prior = db.prepare(`${DRAFT_SELECT} WHERE d.project_id=? AND d.source_message_id=?`).get(projectId, sourceMessageId);
+    if (prior) return mapPlanDraft(prior);
+    if (db.prepare('SELECT 1 FROM work_orders WHERE project_id=? AND source_message_id=?').get(projectId, sourceMessageId)) {
+      throw new HttpError(409, '这条消息已有群委托，无需重复提案。');
+    }
+  }
   const parsed = planDraftSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -191,8 +225,13 @@ export function createPlanDraft(db: DB, projectId: string, agentId: string, inpu
   const id = randomUUID();
   const stamp = nowIso();
   db.prepare(
-    'INSERT INTO plan_drafts (id, project_id, agent_id, title, summary, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, projectId, agentId, parsed.data.title, parsed.data.summary, JSON.stringify(normalized), 'pending', stamp);
+    'INSERT INTO plan_drafts (id, project_id, agent_id, title, summary, payload, status, created_at, source_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, projectId, agentId, parsed.data.title, parsed.data.summary, JSON.stringify(normalized), 'pending', stamp, sourceMessageId ?? null);
+  if (sourceMessageId) {
+    db.prepare(`INSERT INTO group_messages(id,project_id,author_type,author_agent_id,kind,body,draft_id,reply_to_message_id,created_at)
+      VALUES(?,?,'agent',?,'text',?,?,?,?)`).run(randomUUID(), projectId, agentId,
+      `已提交计划「${parsed.data.title}」，请确认后开工。`, id, sourceMessageId, stamp);
+  }
   return getPlanDraft(db, id)!;
 }
 
@@ -200,6 +239,7 @@ export function approvePlanDraft(
   db: DB,
   draftId: string,
   now = new Date(),
+  adoption?: Array<{ id: string; updatedAt: string }>,
 ): { draft: PlanDraft; applied: PlanDraftApplied; projectId: string; workOrderId: string | null } {
   const row = db.prepare('SELECT * FROM plan_drafts WHERE id = ?').get(draftId) as any;
   if (!row) throw new HttpError(404, '没有找到这份计划草案。');
@@ -208,7 +248,25 @@ export function approvePlanDraft(
   const projectId = row.project_id;
   const existing = listTaskSummaries(db, projectId);
   const existingByCode = new Map(existing.map((task) => [task.code.toUpperCase(), task]));
-  const taskIds = draft.tasks.map(() => randomUUID());
+  const preview = adoptionCandidates(draft, existing);
+  if (preview && !adoption) throw new HttpError(409, '发现与草案重叠的任务。请回群聊核对并接管已有任务，避免重复开工。');
+  if (adoption) {
+    if (!preview?.length || adoption.length !== preview.length || preview.some((t, i) =>
+      t.id !== adoption[i].id || t.updatedAt !== adoption[i].updatedAt)) {
+      throw new HttpError(409, '任务已变动，请刷新后重新核对。');
+    }
+    const project = getProject(db, projectId)!;
+    for (const item of preview) {
+      const task = existing.find(t => t.id === item.id)!;
+      if (!['todo', 'awaiting_review'].includes(task.status) || task.mergeCommit) {
+        throw new HttpError(409, '只能接管尚未合并、未在运行的待办或待验收任务。');
+      }
+      if (task.worktreePath || task.status === 'awaiting_review') validateTaskBranch(task, project, true);
+    }
+    const lead = draft.agentId && getAgent(db, draft.agentId);
+    if (!lead || lead.retiredAt || getRole(db, lead.roleId)?.species !== 'goose') throw new HttpError(409, '原协调者已不在岗，无法接管。');
+  }
+  const taskIds = draft.tasks.map((_, index) => adoption?.[index].id ?? randomUUID());
   const keyToId = new Map<string, string>();
   draft.tasks.forEach((task, index) => keyToId.set(task.key.toLowerCase(), taskIds[index]));
   const lowerKeyToId = new Map(keyToId);
@@ -222,6 +280,7 @@ export function approvePlanDraft(
       }
       assigneeId = agent.id;
     }
+    if (!assigneeId) throw new HttpError(409, `「${task.title}」缺少负责人，请让协调者补全后再启用。`);
     const dependencyIds: string[] = [];
     for (const reference of task.dependsOn) {
       const byCode = existingByCode.get(reference.toUpperCase());
@@ -258,6 +317,14 @@ export function approvePlanDraft(
     for (let index = 0; index < preparedTasks.length; index += 1) {
       const task = preparedTasks[index];
       const id = taskIds[index];
+      if (adoption) {
+        const original = existing.find(t => t.id === id)!;
+        const attached = db.prepare(`UPDATE tasks SET work_order_id=?, updated_at=?
+          WHERE id=? AND updated_at=? AND work_order_id IS NULL`).run(workOrderId, stamp, id, adoption[index].updatedAt);
+        if (!attached.changes) throw new HttpError(409, '原任务已变动，请刷新后重试。');
+        codeById.set(id, original.code);
+        continue;
+      }
       const code = nextTaskCode(db, projectId);
       db.prepare(
         `INSERT INTO tasks (id, project_id, code, title, brief, acceptance, assignee_agent_id, priority, status, depends_on, work_order_id, created_at, updated_at)
@@ -267,16 +334,16 @@ export function approvePlanDraft(
     }
     if (workOrderId) {
       db.prepare(
-        `INSERT INTO work_orders (id, project_id, title, summary, lead_agent_id, created_from_draft_id, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-      ).run(workOrderId, projectId, draft.title, draft.summary, draft.agentId, draft.id, stamp, stamp);
+        `INSERT INTO work_orders (id, project_id, title, summary, lead_agent_id, created_from_draft_id, status, created_at, updated_at, source_message_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      ).run(workOrderId, projectId, draft.title, draft.summary, draft.agentId, draft.id, stamp, stamp, draft.sourceMessageId ?? null);
     }
     for (let index = 0; index < preparedTasks.length; index += 1) {
       const task = preparedTasks[index];
       appliedTasks.push({
         id: taskIds[index],
         code: codeById.get(taskIds[index])!,
-        title: task.title,
+        title: adoption ? preview![index].title : task.title,
         assigneeName: task.assigneeId ? getAgent(db, task.assigneeId)?.name || null : null,
         dependsOn: task.dependencyIds.map((id) => existing.find((item) => item.id === id)?.code || codeById.get(id) || id),
       });
@@ -292,6 +359,10 @@ export function approvePlanDraft(
     }
     const applied: PlanDraftApplied = { tasks: appliedTasks, schedules: appliedSchedules };
     db.prepare("UPDATE plan_drafts SET status = 'approved', decided_at = ?, applied = ? WHERE id = ? AND status = 'pending'").run(stamp, JSON.stringify(applied), draft.id);
+    db.prepare(`INSERT INTO group_messages(id,project_id,author_type,kind,body,draft_id,work_order_id,reply_to_message_id,created_at)
+      VALUES(?,?,'system','system',?,?,?,?,?)`).run(randomUUID(), projectId,
+      `计划「${draft.title}」已启用。${adoption ? '已接管原任务' : '已安排'} ${appliedTasks.map(t => t.code).join('、') || '定时计划'}。`,
+      draft.id, workOrderId, draft.sourceMessageId ?? null, stamp);
     db.exec('COMMIT');
     return { draft: getPlanDraft(db, draft.id)!, applied, projectId, workOrderId };
   } catch (error) {

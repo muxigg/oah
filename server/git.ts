@@ -437,17 +437,52 @@ export function ensureWorkOrderWorktree(
   return { branch, worktreePath, baseSha };
 }
 
-export function mergeTaskIntoIntegration(task: Task, targetWorktreePath: string, message: string): { merged: boolean; mergeCommit: string | null } {
-  if (!task.worktreePath || !task.baseSha || !fs.existsSync(task.worktreePath)) return { merged: false, mergeCommit: null };
-  commitWorktree(task);
-  if (aheadCount(task) === 0) return { merged: false, mergeCommit: null };
-  if (!task.branch) throw new HttpError(409, '这个任务还没有自己的分支。');
+export function integrationFiles(project: Project, baseSha: string, head: string): string[] {
+  return gitText(project.repoPath, ['-c','core.quotePath=false','diff','--name-only','--diff-filter=ACMRT',baseSha,head,'--'])
+    .split('\n').filter(Boolean);
+}
+
+export function validateTaskBranch(task: Task, project: Project, adopting = false): string {
+  const cwd = task.worktreePath;
+  if (!cwd || !task.branch || !task.baseSha || !fs.existsSync(cwd) ||
+      gitText(cwd, ['symbolic-ref', '--short', 'HEAD']).trim() !== task.branch ||
+      gitText(cwd, ['status', '--porcelain']).trim()) {
+    throw new HttpError(409, `${task.code} 工作树缺失、分支不符或有未提交改动，不能验收。`);
+  }
+  const head = getBranchSha(project.repoPath, task.branch);
+  if (head !== getBranchSha(cwd, 'HEAD') ||
+      !gitOk(cwd, ['merge-base', '--is-ancestor', task.baseSha, head]) ||
+      (adopting && (task.baseBranch !== project.baseBranch || task.baseSha !== getBranchSha(project.repoPath, project.baseBranch)))) {
+    throw new HttpError(409, `${task.code} 的基础提交或分支已经变化，请先核对差异。`);
+  }
+  return head;
+}
+
+// Keep the reviewer's own tests while bringing accepted repairs into its worktree.
+export function updateTaskForVerification(task: Task, project: Project, branch: string): string {
+  validateTaskBranch(task, project);
+  const head = getBranchSha(project.repoPath, branch);
+  const cwd = task.worktreePath!;
+  if (!gitOk(cwd, ['merge-base', '--is-ancestor', head, 'HEAD'])) {
+    const merged = runGit(cwd, ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-edit', head], true);
+    if (merged.status !== 0) {
+      if (gitOk(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])) runGit(cwd, ['merge', '--abort'], true);
+      throw new HttpError(409, '复验工作树合入修复版本失败，请先解决冲突。');
+    }
+  }
+  return head;
+}
+
+export function mergeTaskIntoIntegration(task: Task, targetWorktreePath: string, message: string, reviewedSha: string): { merged: boolean; mergeCommit: string | null } {
+  if (!task.worktreePath || !task.baseSha || !fs.existsSync(task.worktreePath)) throw new HttpError(409, '找不到待内审的工作树。');
+  // Only merge the snapshot that passed review. Never stage new edits during approval.
+  if (task.baseSha === reviewedSha) return { merged: false, mergeCommit: null };
   if (!fs.existsSync(targetWorktreePath)) throw new HttpError(409, '群委托的集成分支工作区已经不在了。');
   const dirty = gitText(targetWorktreePath, ['status', '--porcelain']).trim();
   if (dirty) throw new HttpError(409, '群委托的集成分支里还有未收好的改动，暂时不能内审合并。');
   const merge = runGit(
     targetWorktreePath,
-    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', message, task.branch],
+    ['-c', 'user.name=林地', '-c', 'user.email=woodland@local', 'merge', '--no-ff', '-m', message, reviewedSha],
     true,
   );
   if (merge.status !== 0) {

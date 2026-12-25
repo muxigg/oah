@@ -248,9 +248,10 @@ export function SchedulingPanel({ projectId, agents, onClose }: { projectId: str
                   ) : null}
                   <div className="plan-draft-actions">
                     <button type="button" className="btn btn-quiet" disabled={Boolean(busy)} onClick={() => void dismissDraft(draft)}>忽略</button>
+                    {draft.adoption ? <Link className="btn btn-primary" to={`/group#plan-${draft.id}`}>核对已有任务</Link> :
                     <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void approveDraft(draft)}>
                       {busy === `approve-${draft.id}` ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />} 确认启用
-                    </button>
+                    </button>}
                   </div>
                 </article>
               ))}

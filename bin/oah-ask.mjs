@@ -105,6 +105,9 @@ async function main() {
       process.exit(3);
     }
   }
+  while ((await request('POST', `/api/agent-tools/confirmations/${confirmation.id}/expire`, {})).waiting) {
+    await wait(1000);
+  }
   console.error(`等待护林人回答超时（${Math.round(timeout / 1000)} 秒）。可以先结束并说明还在等确认，不要假定答案。`);
   process.exit(4);
 }

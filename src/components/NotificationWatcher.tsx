@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Bootstrap, ProjectBundle, UsageReport } from '../../shared/types';
+import type { Bootstrap, ProjectBundle, UsageReport, GroupChatReport } from '../../shared/types';
 import {
   NOTIFICATION_CHANGED_EVENT,
   SERVER_EVENT,
@@ -30,7 +30,7 @@ async function collectNotifications(): Promise<BrowserNotificationPayload[]> {
     for (const task of bundle.tasks) {
       const run = task.latestRun;
       if (!run) continue;
-      if (task.status === 'awaiting_review') {
+      if (task.status === 'awaiting_review' && !task.workOrderId) {
         items.push({
           tag: `review:${task.id}:${run.id}`,
           title: '交付等你验收',
@@ -45,6 +45,16 @@ async function collectNotifications(): Promise<BrowserNotificationPayload[]> {
           body: reason ? `${task.title}：${reason}` : `${task.title} 卡住了，去任务页看看原因。`,
           url: `/tasks/${task.id}`,
         });
+      }
+    }
+    if ([...bundle.tasks, ...bundle.archivedTasks].some(t => t.workOrderId)) {
+      const response = await fetch(`/api/projects/${project.id}/group-chat`);
+      if (response.ok) {
+        const chat = await response.json() as GroupChatReport;
+        for (const order of chat.workOrders.filter(o => o.status === 'delivered')) {
+          items.push({ tag: `delivery:${order.deliveryMessageId}`, title: '最终交付等你验收',
+            body: `${order.leadAgentName} 已汇总「${order.title}」。`, url: `/group#message-${order.deliveryMessageId}` });
+        }
       }
     }
     const usageResponse = await fetch(`/api/projects/${project.id}/usage`);
