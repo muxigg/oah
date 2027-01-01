@@ -1051,7 +1051,7 @@ registerAgentAdapter({
   descriptor: {
     id: 'cli-stdio',
     label: 'CLI · 标准输入输出',
-    description: '把完整提示词写入外部程序的标准输入，把标准输出作为交付说明；不下发修改仓库的命令，也不提供团队工具。',
+    description: '把完整提示词写入外部程序的标准输入，把标准输出作为交付说明；程序在当前任务工作区启动，实际能力取决于你绑定的程序和岗位权限。',
     supportsModel: false,
     supportsResume: false,
     capabilities: ['文本交付', '外部进程', '超时/取消'],

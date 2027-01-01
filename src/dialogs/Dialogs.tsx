@@ -280,7 +280,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             <label className="field">
               <span className="field-label">可执行程序</span>
               <input className="field-input" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="例如：C:\Tools\my-agent.exe" required spellCheck={false} />
-              <span className="field-hint">完整提示词从 stdin 传入，stdout 的文本作为交付说明；程序不会拿到团队工具或修改仓库的指令。</span>
+              <span className="field-hint">完整提示词从 stdin 传入，stdout 的文本作为交付说明；程序在当前任务工作区启动，能否写文件取决于绑定的程序和岗位权限。</span>
             </label>
             <label className="field">
               <span className="field-label">参数 <em>选填，每行一个</em></span>
