@@ -8,6 +8,7 @@ export type DialogState =
   | { type: 'agent-profile'; profileId?: string }
   | { type: 'runtime-profile-history'; profileId: string }
   | { type: 'runtime-profile-credential'; profileId: string }
+  | { type: 'runtime-profile-import' }
   | { type: 'add-project' }
   | { type: 'delete-project'; projectId: string }
   | { type: 'edit-role'; roleId: string }

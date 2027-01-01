@@ -10,6 +10,7 @@ import {
   writeSeenNotificationKeys,
   type BrowserNotificationPayload,
 } from '../notifications';
+import { projectDeletionRefreshesPaused } from '../lib/projectDeletion';
 
 const IGNORED_EVENTS = new Set(['run.event']);
 
@@ -19,11 +20,13 @@ function compact(text: string | null | undefined, limit = 120): string {
 }
 
 async function collectNotifications(): Promise<BrowserNotificationPayload[]> {
+  if (projectDeletionRefreshesPaused()) return [];
   const bootstrapResponse = await fetch('/api/bootstrap');
   if (!bootstrapResponse.ok) return [];
   const bootstrap = (await bootstrapResponse.json()) as Bootstrap;
   const items: BrowserNotificationPayload[] = [];
   for (const project of bootstrap.projects) {
+    if (projectDeletionRefreshesPaused()) return items;
     const bundleResponse = await fetch(`/api/projects/${project.id}`);
     if (!bundleResponse.ok) continue;
     const bundle = (await bundleResponse.json()) as ProjectBundle;
@@ -87,6 +90,7 @@ export default function NotificationWatcher() {
 
     async function refresh(seed: boolean) {
       if (!browserNotificationsEnabled() || notificationPermissionState() !== 'granted') return;
+      if (projectDeletionRefreshesPaused()) return;
       if (busy) {
         queued = true;
         return;

@@ -1570,3 +1570,44 @@ test('ACP stdio 配置可以握手、运行并把流式文本作为交付', asyn
   assert.ok(finished.runs[0].events.some((event: any) => event.kind === 'assistant'));
   await api('POST', `/api/tasks/${task.id}/approve`, {});
 });
+
+test('配置模板只导出可分享字段，导入会生成新的停用配置', async () => {
+  const source = await api('POST', '/api/runtime-profiles', {
+    name: '模板来源配置',
+    adapterId: 'http-chat',
+    model: 'template-model',
+    settings: { endpoint: 'https://example.com/v1/chat/completions' },
+  }, 201);
+  await api('PUT', `/api/runtime-profiles/${source.id}/credentials/apiKey`, { value: 'template-secret' });
+  const template = await api('GET', `/api/runtime-profiles/${source.id}/template`);
+  assert.deepEqual(Object.keys(template).sort(), ['adapterId', 'format', 'model', 'name', 'version']);
+  assert.equal(template.format, 'woodland-agent-profile');
+  assert.equal(template.version, 1);
+  assert.equal(template.adapterId, 'http-chat');
+  assert.equal(template.model, 'template-model');
+  assert.equal(JSON.stringify(template).includes('example.com'), false, 'local connection settings are not exported');
+  assert.equal(JSON.stringify(template).includes('template-secret'), false, 'credentials are not exported');
+  await api('GET', '/api/runtime-profiles/missing/template', undefined, 404);
+  await api('POST', '/api/runtime-profile-templates/import', { ...template, format: 'other' }, 400);
+  await api('POST', '/api/runtime-profile-templates/import', { ...template, version: 2 }, 400);
+  await api('POST', '/api/runtime-profile-templates/import', { ...template, adapterId: 'missing' }, 400);
+  await api('POST', '/api/runtime-profile-templates/import', { ...template, credentials: [] }, 400);
+  await api('POST', '/api/runtime-profile-templates/import', { ...template, name: '不兼容模型', adapterId: 'demo' }, 400);
+  const imported = await api('POST', '/api/runtime-profile-templates/import', { ...template, name: '模板导入草稿' }, 201);
+  assert.notEqual(imported.id, source.id);
+  assert.equal(imported.name, '模板导入草稿');
+  assert.equal(imported.enabled, false);
+  assert.equal(imported.revision, 1);
+  assert.equal(imported.agentCount, 0);
+  assert.deepEqual(imported.settings, {});
+  assert.deepEqual(imported.credentials, []);
+  const configured = await api('PATCH', `/api/runtime-profiles/${imported.id}`, {
+    settings: { endpoint: 'http://127.0.0.1:9/v1/chat/completions' },
+  });
+  assert.equal(configured.revision, 2);
+  assert.equal(configured.enabled, false);
+  const backToDraft = await api('POST', `/api/runtime-profiles/${imported.id}/rollback`, { revision: 1 });
+  assert.equal(backToDraft.revision, 3);
+  assert.equal(backToDraft.enabled, false);
+  assert.deepEqual(backToDraft.settings, {}, 'an imported draft remains restorable even without a local endpoint');
+});

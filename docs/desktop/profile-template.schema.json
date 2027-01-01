@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "林地 · Agent 连接配置导出模板 v1（设计稿）",
-  "description": "便携模板仅允许非敏感字段。导入后分配本地 ID 并禁用，绑定本机连接且验证能力后才能启用。",
+  "description": "设计目标：便携模板仅允许非敏感字段，导入后分配本地 ID 并禁用。当前实现的导出格式与目标不同，见 agent-profile-template.md；当前格式只含 format/version/name/adapterId/model，不包含 allowedUses 与 limits。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "name", "adapter", "allowedUses", "limits"],

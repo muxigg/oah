@@ -44,7 +44,16 @@ import {
 import { connectDesktopCredentialBridge } from './desktopCredentialBridge';
 import { adapterPluginsDir, discoverAgentAdapters } from './adapterPlugins';
 import { probeAcpStdio } from './acpStdio';
-import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
+import {
+  createRuntimeProfile,
+  exportRuntimeProfileTemplate,
+  getRuntimeProfile,
+  importRuntimeProfileTemplate,
+  listRuntimeProfileVersions,
+  listRuntimeProfiles,
+  restoreRuntimeProfileVersion,
+  updateRuntimeProfile,
+} from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
 import {
@@ -224,6 +233,14 @@ const runtimeCredentialSchema = z.object({
   value: z.string().trim().min(1, '请输入要保存的值').max(8192, '凭据值不能超过 8192 个字符'),
 });
 
+const runtimeProfileTemplateSchema = z.object({
+  format: z.literal('woodland-agent-profile'),
+  version: z.literal(1),
+  name: z.string().trim().min(1, '模板需要配置名称').max(40, '配置名称不能超过 40 个字'),
+  adapterId: z.string().trim().min(1, '模板需要运行方式'),
+  model: z.string().trim().max(100, '模型名称不能超过 100 个字符').nullable().optional(),
+}).strict();
+
 app.get('/api/runtime-profiles', (_req, res) => {
   res.json(listRuntimeProfiles(db));
 });
@@ -257,6 +274,17 @@ app.delete('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
   if (!isValidCredentialKind(req.params.kind)) throw new HttpError(400, '不支持的凭据类型。');
   deleteRuntimeCredential(db, profile.id, req.params.kind);
   res.json(getRuntimeProfile(db, profile.id));
+});
+
+app.get('/api/runtime-profiles/:id/template', (req, res) => {
+  const profile = getRuntimeProfile(db, req.params.id);
+  if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  res.json(exportRuntimeProfileTemplate(profile));
+});
+
+app.post('/api/runtime-profile-templates/import', (req, res) => {
+  const template = parse(runtimeProfileTemplateSchema, req.body ?? {});
+  res.status(201).json(importRuntimeProfileTemplate(db, { ...template, model: template.model ?? null }));
 });
 
 app.post('/api/runtime-profiles/:id/probe', async (req, res) => {

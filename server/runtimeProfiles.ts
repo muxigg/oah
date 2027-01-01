@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileCredential, RuntimeProfileSettings, RuntimeProfileVersion } from '../shared/types';
+import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileCredential, RuntimeProfileSettings, RuntimeProfileTemplate, RuntimeProfileVersion } from '../shared/types';
 import {
   deleteRuntimeCredential,
   deleteRuntimeEnvCredentials,
@@ -91,8 +91,9 @@ export interface RuntimeProfileInput {
   settings?: unknown;
 }
 
-function normalizeSettings(adapterId: RuntimeId, raw: unknown): RuntimeProfileSettings {
+function normalizeSettings(adapterId: RuntimeId, raw: unknown, allowIncomplete = false): RuntimeProfileSettings {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  if (allowIncomplete && Object.keys(source).length === 0) return {};
   if (runtimeMeta(adapterId)?.plugin) {
     try {
       const normalizer = agentAdapterSettingsNormalizer(adapterId);
@@ -163,7 +164,7 @@ export function createRuntimeProfile(db: DB, input: RuntimeProfileInput): Runtim
   return getRuntimeProfile(db, id)!;
 }
 
-export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeProfileInput>): RuntimeProfile {
+export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeProfileInput>, allowIncomplete = false): RuntimeProfile {
   const existing = getRuntimeProfile(db, id);
   if (!existing) throw new HttpError(404, '没有找到这份 Agent 配置。');
   const name = input.name === undefined ? existing.name : input.name.trim();
@@ -173,7 +174,7 @@ export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeP
   const requestedModel = input.model === undefined ? existing.model : input.model;
   const model = supportsModel ? requestedModel?.trim() || null : null;
   const enabled = input.enabled === undefined ? existing.enabled : input.enabled;
-  const settings = normalizeSettings(adapterId, input.settings === undefined ? existing.settings : input.settings);
+  const settings = normalizeSettings(adapterId, input.settings === undefined ? existing.settings : input.settings, allowIncomplete);
   const stamp = nowIso();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -216,7 +217,42 @@ export function restoreRuntimeProfileVersion(db: DB, id: string, revision: numbe
     model: item.model,
     enabled: item.enabled,
     settings: item.settings,
-  });
+  }, !item.enabled);
+}
+
+export function exportRuntimeProfileTemplate(profile: RuntimeProfile): RuntimeProfileTemplate {
+  return {
+    format: 'woodland-agent-profile',
+    version: 1,
+    name: profile.name,
+    adapterId: profile.adapterId,
+    model: profile.model,
+  };
+}
+
+/** Import a portable template as a disabled local draft; connection settings and credentials are never imported. */
+export function importRuntimeProfileTemplate(db: DB, template: RuntimeProfileTemplate): RuntimeProfile {
+  const name = template.name.trim();
+  if (!name) throw new HttpError(400, '模板里的配置名不能为空。');
+  const adapterId = checkedAdapter(template.adapterId);
+  const supportsModel = Boolean(runtimeMeta(adapterId)?.supportsModel);
+  if (template.model && !supportsModel) throw new HttpError(400, `运行方式「${adapterId}」不使用模型，模板里的 model 应留空。`);
+  const model = supportsModel ? template.model?.trim() || null : null;
+  const id = randomUUID();
+  const stamp = nowIso();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `INSERT INTO runtime_profiles (id, name, adapter_id, model, config_json, enabled, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '{}', 0, 1, ?, ?)`,
+    ).run(id, name, adapterId, model, stamp, stamp);
+    snapshotProfile(db, id);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* already closed */ }
+    throw error;
+  }
+  return getRuntimeProfile(db, id)!;
 }
 
 export interface ResolvedAgentForRun {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, CheckCircle2, History, KeyRound, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { RuntimeId, RuntimeInfo, RuntimeProfile } from '../../shared/types';
+import { AlertCircle, ArrowRight, CheckCircle2, Download, History, KeyRound, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck, Upload } from 'lucide-react';
+import type { RuntimeId, RuntimeInfo, RuntimeProfile, RuntimeProfileTemplate } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
@@ -64,6 +64,24 @@ export default function RuntimesPage() {
     }
   }
 
+  async function exportTemplate(profile: RuntimeProfile) {
+    try {
+      const template = await api<RuntimeProfileTemplate>('GET', `/api/runtime-profiles/${profile.id}/template`);
+      const blob = new Blob([`${JSON.stringify(template, null, 2)}\n`], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${profile.name.replace(/[\\/:*?"<>|]+/g, '_')}.woodland-profile.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast(`已导出「${profile.name}」的模板。本机连接和凭据不包含在模板中。`);
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  }
+
   return (
     <div className="page runtimes-page">
       <header className="runtimes-header reveal">
@@ -89,9 +107,14 @@ export default function RuntimesPage() {
             <h2>Agent 配置</h2>
             <p>给同一套运行方式保存不同的名字与模型。绑定到同事后，它下一次开工就会使用这份配置；以后新增运行方式也会出现在这里。</p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'agent-profile' })}>
-            <Plus size={15} /> 新增配置
-          </button>
+          <div className="agent-profiles-head-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-import' })}>
+              <Upload size={15} /> 导入模板
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'agent-profile' })}>
+              <Plus size={15} /> 新增配置
+            </button>
+          </div>
         </div>
         {profiles.length === 0 ? (
           <div className="agent-profiles-empty">
@@ -149,6 +172,9 @@ export default function RuntimesPage() {
                     </button>
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'agent-profile', profileId: profile.id })}>
                       <Pencil size={13} /> 编辑
+                    </button>
+                    <button type="button" className="btn btn-quiet" onClick={() => void exportTemplate(profile)}>
+                      <Download size={13} /> 导出
                     </button>
                     <button type="button" className="btn btn-quiet" disabled={!profile.enabled || !runtime?.available || !project} onClick={() => openDialog({ type: 'hire', runtimeId: profile.adapterId, profileId: profile.id })}>
                       用此配置招募 <ArrowRight size={13} />

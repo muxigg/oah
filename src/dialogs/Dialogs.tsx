@@ -389,6 +389,9 @@ function DeleteProjectDialog({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const [confirmName, setConfirmName] = useState('');
   const { pending, error, run } = useSubmit();
+  // Keep background refreshes paused for the whole time the confirmation is
+  // open, so an SSE-triggered poll cannot race the deletion request.
+  useEffect(() => holdProjectDeletionRefreshes(), []);
   const project = bootstrap.data?.projects.find((item) => item.id === projectId);
   if (!project) return null;
   const projectName = project.name;
@@ -777,6 +780,87 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
           <button type="submit" className="btn btn-primary" disabled={pending || !apiKey.trim()}>
             {pending ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />}
             {saved ? '替换并加密保存' : '加密保存'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RuntimeProfileImportDialog() {
+  const bootstrap = useBootstrap();
+  const queryClient = useQueryClient();
+  const { closeDialog, toast } = useUi();
+  const [text, setText] = useState('');
+  const { pending, error, setError, run } = useSubmit();
+  const runtimes = bootstrap.data?.runtimes ?? [];
+
+  let preview: { name: string; adapterId: string; model: string | null } | null = null;
+  let parseError = '';
+  if (text.trim()) {
+    try {
+      const raw = JSON.parse(text);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('模板必须是一个 JSON 对象。');
+      const allowed = ['format', 'version', 'name', 'adapterId', 'model'];
+      const extra = Object.keys(raw).filter((key) => !allowed.includes(key));
+      if (extra.length > 0) throw new Error(`模板包含不支持的字段：${extra.join('、')}。本机连接、扩展设置和凭据不能通过模板导入。`);
+      if (raw.format !== 'woodland-agent-profile' || raw.version !== 1) throw new Error('模板格式或版本不受支持。');
+      if (typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('模板需要配置名称。');
+      if (typeof raw.adapterId !== 'string' || !raw.adapterId.trim()) throw new Error('模板需要运行方式。');
+      if (raw.model !== undefined && raw.model !== null && typeof raw.model !== 'string') throw new Error('模板里的 model 必须是字符串或 null。');
+      preview = { name: raw.name.trim(), adapterId: raw.adapterId.trim(), model: typeof raw.model === 'string' ? raw.model.trim() || null : null };
+    } catch (err) {
+      parseError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!preview || parseError) return;
+    await run(async () => {
+      const raw = JSON.parse(text);
+      await api('POST', '/api/runtime-profile-templates/import', raw);
+      await queryClient.invalidateQueries();
+      closeDialog();
+      toast(`已导入模板「${preview!.name}」，生成新的停用配置；请补齐本机连接和凭据后再启用。`);
+    });
+  }
+
+  const adapterLabel = preview ? runtimes.find((runtime) => runtime.id === preview!.adapterId)?.label || preview.adapterId : '';
+
+  return (
+    <Modal
+      title="导入配置模板"
+      eyebrow="IMPORT PROFILE TEMPLATE"
+      description="模板只承载可分享的名称、运行方式和模型。导入会生成新 ID 并保持停用；本机命令、接口、扩展设置和凭据需要重新补齐。"
+      onClose={closeDialog}
+      width="md"
+    >
+      <form className="form-stack" onSubmit={handleSubmit}>
+        <label className="field">
+          <span className="field-label">模板 JSON</span>
+          <textarea
+            className="field-textarea"
+            value={text}
+            onChange={(event) => { setText(event.target.value); setError(''); }}
+            rows={10}
+            spellCheck={false}
+            placeholder={'{\n  "format": "woodland-agent-profile",\n  "version": 1,\n  "name": "我的配置",\n  "adapterId": "dsh",\n  "model": "deepseek-flash"\n}'}
+            autoFocus
+          />
+        </label>
+        {preview ? (
+          <div className="form-callout form-callout-quiet">
+            <ShieldCheck size={18} />
+            <p><strong>{preview.name}</strong><br />{adapterLabel}{preview.model ? ` · ${preview.model}` : ''} · 新 ID · 导入后停用</p>
+          </div>
+        ) : null}
+        {parseError ? <FormError message={parseError} /> : null}
+        <FormError message={error} />
+        <div className="modal-actions">
+          <button type="button" className="btn btn-quiet" onClick={closeDialog}>取消</button>
+          <button type="submit" className="btn btn-primary" disabled={pending || !preview || Boolean(parseError)}>
+            {pending ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />} 导入为停用配置
           </button>
         </div>
       </form>
@@ -1889,6 +1973,8 @@ export function DialogHost() {
       return <RuntimeProfileHistoryDialog key={`history-${dialog.profileId}`} profileId={dialog.profileId} />;
     case 'runtime-profile-credential':
       return <RuntimeProfileCredentialDialog key={`credential-${dialog.profileId}`} profileId={dialog.profileId} />;
+    case 'runtime-profile-import':
+      return <RuntimeProfileImportDialog key="runtime-profile-import" />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':

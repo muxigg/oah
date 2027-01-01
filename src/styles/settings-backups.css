@@ -987,6 +987,14 @@
   gap: 20px;
 }
 
+.agent-profiles-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .agent-profiles-head h2 {
   margin: 4px 0 3px;
   color: var(--ink);

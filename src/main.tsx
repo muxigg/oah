@@ -10,6 +10,7 @@ import '@fontsource/fraunces/latin-400-italic.css';
 import './styles.css';
 import App from './App';
 import { initTheme } from './theme';
+import { projectDeletionRefreshesPaused } from './lib/projectDeletion';
 
 initTheme();
 
@@ -17,7 +18,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: () => !projectDeletionRefreshesPaused(),
       retry: 1,
     },
   },

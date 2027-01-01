@@ -285,6 +285,14 @@ export interface RuntimeProfileVersion {
   createdAt: string;
 }
 
+export interface RuntimeProfileTemplate {
+  format: 'woodland-agent-profile';
+  version: 1;
+  name: string;
+  adapterId: RuntimeId;
+  model: string | null;
+}
+
 export interface ExecutionProfileSnapshot {
   id: string | null;
   name: string | null;
