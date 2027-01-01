@@ -102,6 +102,22 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 
+// A packaged desktop window receives a per-launch token from Electron. The
+// renderer's session attaches it to every API request and to SSE/downloads.
+// Agent helper CLIs keep their separate, run-scoped OAH_AGENT_BADGE tokens.
+const desktopToken = String(process.env.OAH_DESKTOP_TOKEN || '').trim();
+if (desktopToken) {
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/') && !req.path.startsWith('/api/agent-tools/')) {
+      if (req.get('x-woodland-desktop-token') !== desktopToken) {
+        res.status(401).json({ error: '这个窗口没有桌面会话授权。' });
+        return;
+      }
+    }
+    next();
+  });
+}
+
 /* --------------------------------- helpers -------------------------------- */
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -1899,3 +1915,13 @@ async function close(): Promise<void> {
 
 process.on('SIGINT', () => void close());
 process.on('SIGTERM', () => void close());
+
+// Electron's utilityProcess gives the engine a private parent port. It lets
+// the desktop shell ask for a clean shutdown so active agents are cancelled
+// and state is flushed before the process exits.
+const parentPort = (process as unknown as { parentPort?: { on(event: 'message', listener: (event: { data?: { type?: string } }) => void): void } }).parentPort;
+if (parentPort) {
+  parentPort.on('message', (event) => {
+    if (event.data?.type === 'woodland:shutdown') void close();
+  });
+}

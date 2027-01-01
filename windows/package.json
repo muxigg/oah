@@ -1,0 +1,53 @@
+{
+  "name": "woodland-windows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "林地 Windows 桌面版（Electron shell + bundled Woodland engine）",
+  "main": "main.cjs",
+  "scripts": {
+    "build:ui": "pnpm --dir .. build",
+    "build:engine": "node scripts/build-engine.mjs",
+    "build:win": "pnpm run build:ui && pnpm run build:engine && electron-builder --win portable --x64",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
+  },
+  "build": {
+    "appId": "com.woodland.desktop",
+    "productName": "Woodland",
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "engine",
+        "to": "engine"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "Woodland-Portable-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Woodland-Portable-${version}.${ext}"
+    }
+  }
+}

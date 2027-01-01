@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "河狸 · 开发",
+  "adapter": "dsh",
+  "model": "deepseek-v4-pro",
+  "allowedUses": [
+    "chat",
+    "work"
+  ],
+  "limits": {
+    "maxConcurrent": 2,
+    "timeoutSeconds": 1800
+  }
+}

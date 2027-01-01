@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>林地 · Agent 配置交互原型</title>
+<style>
+:root{--ink:#1d3026;--forest:#1d3026;--sub:#546553;--leaf:#4f6c52;--cream:#fffaf0;--gold:#d6ad70;--line:#d8d4c3;--display:STKaiti,KaiTi,"Songti SC",serif}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.65 "Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink);background:#f2eddf}
+button,select,input{color:inherit;font:inherit}
+button,select{cursor:pointer}
+button{border:0;background:none;padding:0}
+button:hover:not(:disabled){filter:brightness(1.12)}
+button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:3px solid #b27e32;outline-offset:3px}
+[hidden]{display:none!important}
+svg{display:block}
+.shell{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100vh}
+aside{background:radial-gradient(ellipse at bottom left,#375441,transparent 62%),var(--forest);color:#faf4e5;position:relative;display:flex;flex-direction:column;padding:34px 21px 24px;isolation:isolate}
+.brand{display:flex;align-items:center;gap:13px;margin:0 8px 58px}
+.brand b{font:30px/1.2 var(--display);letter-spacing:.16em;display:block}
+.kicker{font:600 11px/1.5 Georgia,serif;letter-spacing:.16em}
+.brand small{font:11px Georgia;color:var(--gold);letter-spacing:.2em}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+aside .bar{margin:0 8px 13px;font-size:12px;color:#d6ddce}
+#add{padding:11px 14px;width:100%;border:1px dashed #b6bfaa75;border-radius:10px;text-align:left;margin-bottom:12px}
+#add.active{background:#f7efdc;color:#213829;border-color:transparent}
+#items button{display:flex;align-items:center;text-align:left;gap:12px;border-radius:10px;width:100%;padding:12px 9px}
+#items button:hover,#items button.active{background:#ffffff13}
+#items strong{font-size:13px;font-weight:500;display:block;overflow-wrap:anywhere}
+#items small{color:#c3cebd;display:block;font-size:11px}
+.glyph{width:35px;height:35px;display:grid;place-items:center;border-radius:50%;flex-shrink:0;font:600 13px Georgia,serif;background:#b8c5a628;color:#f0d59c;border:1px solid #c3d3b333}
+.botanical{color:#e6cd96;opacity:.32;width:84%;margin:auto auto 0;padding-top:46px;max-height:240px}
+.tip{font-size:12px;color:#d2dbc8;line-height:1.8;border-top:1px solid #ffffff25;padding:17px 5px 0;margin:12px 0 0}
+main{padding:36px clamp(22px,4.3vw,78px) 42px;min-width:0}
+.wrap{max-width:1120px;margin:auto}
+.top{border-bottom:1px solid #29372629;padding-bottom:20px;font-size:13px;color:var(--sub)}
+.top strong{color:var(--ink);margin-left:9px}
+.pill{font-size:12px;line-height:1.6;background:#e8e3ce;color:#705527;border-radius:16px;padding:4px 12px;white-space:nowrap}
+section{padding:38px 0 25px}
+h1,h2,p,h3{margin:0}
+h1{font:clamp(30px,3.2vw,46px)/1.4 var(--display);letter-spacing:.03em;margin:6px 0 7px}
+h1 em{font:italic 1em Georgia;color:var(--leaf)}
+p{color:var(--sub)}
+section .kicker{color:#88622e}
+.panel{min-width:0;background:#fcf8ee;border:1px solid #d4cebc;border-radius:19px;box-shadow:0 18px 40px -33px #233d2859;overflow:hidden}
+.cols{display:grid;grid-template-columns: minmax(0,1.23fr) minmax(280px,1fr)}
+.fields,.access{padding:clamp(21px,2.4vw,36px)}
+.access{border-left:1px solid var(--line);background:#f5f3e6}
+h2{font:24px/1.4 var(--display);display:flex;align-items:center;gap:10px;margin-bottom:23px}
+h2 span{font:italic 20px/1 Georgia;color:#916f3d}
+label.field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:17px 14px}
+.full{grid-column:1/-1}
+input:not([type=radio]),select{background:#fffdf7;border:1px solid #cfcdbd;padding:9px 11px;border-radius:8px;min-width:0;width:100%;font-weight:400;height:43px;font-size:14px}
+.hint{font-weight:400;font-size:12px;color:var(--sub);line-height:1.65}
+.actions{border-top:1px solid var(--line);margin-top:24px;padding-top:19px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.btn{font-size:13px;padding:10px 17px;border-radius:24px;font-weight:600;border:1px solid #b6bdab;background:#fffcf3;white-space:nowrap}
+.primary{border-color:var(--forest);background:var(--forest);color:#fff8e9}
+#probeMsg{font-size:12px;flex:1 1 130px}
+#probeMsg.ok{color:#375f34}
+.status{margin:-4px 0 18px;line-height:1.7;font-size:13px;min-height:45px}
+.routes{display:grid;gap:11px}
+.route{display:flex;gap:11px;padding:13px 14px;border-radius:11px;cursor:pointer;border:1px solid #d7d4c3;background:#fbf9f0;align-items:flex-start}
+.route:has(:checked){border-color:#668360;background:#e5ecdb;box-shadow:inset 0 0 0 1px #668360}
+.route:has(:disabled){background:transparent;cursor:not-allowed;border-style:dashed;color:#78776a}
+.route span{min-width:0}
+.route b{font-size:13px;font-weight:600}
+.route small,.current{display:block;font-size:12px;color:#596452;line-height:1.7;margin-top:3px}
+.route:has(:disabled) small{color:#885636}
+input[type=radio]{margin:4px 0 0;accent-color:#3b5d42;flex:none}
+.current{padding:14px 0 0;overflow-wrap:anywhere}
+footer{padding:19px clamp(21px,2.4vw,36px);border-top:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+footer .actionsRight{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#notice{font-size:12px;flex:1 1 190px}
+dialog{width:min(500px,94vw);border:1px solid var(--line);border-radius:20px;padding:28px;background:var(--cream);color:var(--ink)}
+dialog::backdrop{background:#15271db3}
+pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#eae9d9;padding:18px;border-radius:9px;font:13px/1.65 Consolas,monospace}
+@media(max-width:1080px){.shell{grid-template-columns:222px minmax(0,1fr)}main{padding:26px}aside{padding:26px 14px}.grid{column-gap:10px}}
+@media(max-width:935px){.shell{display:block}aside{padding:18px 23px}.brand{margin:0}.brand b{font-size:24px}.brand svg{width:40px;height:40px}.botanical,.tip,aside .bar{display:none}#add{position:absolute;right:23px;top:21px;width:auto;margin:0;border-radius:24px;padding:7px 14px}#items{display:flex;overflow-x:auto;gap:5px;margin-top:12px}#items button{flex:0 0 auto;width:auto;border:1px solid #fff2;padding:7px 10px}#items .glyph{display:none}#items strong{max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}section{padding:23px 0 18px}}
+@media(max-width:710px){.cols{display:block}.access{border:0;border-top:1px solid var(--line)}.top{padding-bottom:13px}main{padding:19px 15px}section p{font-size:13px}.pill{font-size:11px}.fields,.access{padding:21px 17px}h2{margin-bottom:19px}footer{padding:16px}footer .actionsRight{justify-content:space-between;width:100%}.grid{row-gap:14px}.status{min-height:auto}.btn{padding:9px 14px}}
+</style>
+<div class="shell">
+<aside>
+ <div class="brand">
+  <svg viewBox="0 0 50 50" width="50" height="50" aria-hidden="true" fill="none" stroke="#d2b476"><circle cx="25" cy="25" r="24"/><path d="M25 39Q28 21 14 17M25 34Q23 22 35 13" stroke-width="1.7"/><path fill="#efe8ce" stroke="none" d="M23 28Q10 29 10 15Q23 14 23 28M26 24Q25 10 40 10Q39 24 26 24"/></svg>
+  <div><b>林地</b><small>WOODLAND</small></div>
+ </div>
+ <div class="bar"><span>已保存的配置</span><span id="count"></span></div>
+ <button type="button" id="add">＋　新增配置</button>
+ <nav id="items" aria-label="示例配置"></nav>
+ <svg class="botanical" viewBox="0 0 220 180" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2">
+  <path d="M28 180Q58 117 145 49T178 5M86 102Q71 47 89 11M118 70Q131 48 119 15M63 130Q109 93 183 109M95 92L157 72M44 151L44 98"/>
+  <path d="M73 71Q38 65 41 37Q66 39 73 71ZM78 60Q116 36 94 22Q74 35 78 60ZM124 49Q98 35 110 6Q133 23 124 49ZM138 55Q183 52 196 30Q160 27 138 55ZM123 106Q144 80 181 91Q157 111 123 106ZM105 110Q134 107 146 139Q116 137 105 110ZM45 142Q11 132 19 110Q43 123 45 142ZM44 121Q64 97 52 79Q37 95 44 121Z"/>
+  <circle cx="162" cy="70" r="5"/><circle cx="174" cy="66" r="3"/><circle cx="189" cy="110" r="5"/><circle cx="199" cy="117" r="3"/>
+ </svg>
+ <p class="tip">本页使用虚构连接。所有改动保留在当前页面，刷新后还原。请勿填写真实凭据。</p>
+</aside>
+<main><div class="wrap">
+ <header class="bar top"><div>运行方式　/ <strong>Agent 配置</strong></div><span class="pill">离线原型 · 模拟探测</span></header>
+ <section>
+  <div class="kicker">WOODLAND　 /　 CONNECTIONS</div>
+  <h1><span id="title">新增</span> <em>Agent</em> 配置</h1>
+  <p>选择连接方式，再决定让哪位同事使用。试试将最终汇总交给本地模型。</p>
+ </section>
+ <form class="panel" id="form">
+ <div class="cols">
+  <div class="fields">
+   <h2><span>01</span> 连接与模型</h2>
+   <div class="grid">
+    <label class="field full">配置名称<input id="name" required maxlength="64" pattern=".*\S.*" autocomplete="off"></label>
+    <label class="field full">接入方式<select id="adapter"></select></label>
+    <label class="field full" id="modelRow">模型<input id="model" maxlength="128" autocomplete="off"></label>
+    <label class="field full" id="bindingRow">本机连接示例<select id="binding"></select><span class="hint" id="hint"></span></label>
+    <label class="field">最大并发数<input type="number" id="parallel" required min="1" max="8" step="1"></label>
+    <label class="field">超时秒数<input type="number" id="timeout" required min="10" max="7200" step="1"></label>
+   </div>
+   <div class="actions"><button type="button" class="btn" id="probe">模拟探测</button><p id="probeMsg" aria-live="polite"></p></div>
+  </div>
+  <div class="access">
+   <h2><span>02</span> 分配用途</h2>
+   <p class="status" id="status"></p>
+   <div class="routes" id="routes"></div>
+   <p id="current" class="current"></p>
+  </div>
+ </div>
+ <footer><p id="notice" aria-live="polite"></p><div class="actionsRight">
+ <button class="btn" type="button" id="preview">预览模板</button>
+ <button class="btn primary" id="save">保存并绑定</button>
+ </div></footer>
+ </form>
+</div></main>
+</div>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+ <h2 id="dialogTitle">可分享的配置模板</h2>
+ <p>本机路径、地址、凭据和岗位绑定单独保管。导入后需重新验证。请核对名称和模型中未包含密钥。</p>
+ <pre id="json"></pre>
+ <div class="bar"><button class="btn" id="close">关闭</button><button class="btn primary" id="download">下载 JSON</button></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const adapters={
+  dsh:['DeepSeek Harness · 本机 CLI','DS','DSH · headless','deepseek-flash','按岗位限制工具，可派工、内审和执行工作树任务。',['lead','dev','summary','chat']],
+  'http-chat':['HTTP · 文本对话','H','本机服务 · 127.0.0.1','local-summary','仅接收授权文本，不能操作仓库或执行派工。',['summary','chat']],
+  'cli-stdio':['通用命令行 · 文本输入输出','CL','本机命令行 · 示例','', '只传递文本。真实程序仍需检查来源与执行权限。',['summary','chat']],
+  claude:['Claude Code · 本机 CLI','C','Claude Code · 默认账号','', '本例未验证工作树写入边界，仅演示受限文本场景。',['summary','chat']],
+  codex:['Codex CLI · 本机 CLI','X','Codex CLI · 开发账号','', '本例仅模拟已验证的开发任务，未验证只读协调能力。',['dev']],
+  demo:['彩排模式 · 本机模拟','彩','内置彩排','', '模拟任务不会替代真实内审与交付。',['chat']],
+  'acp-stdio':['ACP · 标准输入输出（后续）','A','ACP 示例程序','', '能力取决于握手与工具桥。本例只模拟文本对话。',['chat']]
+};
+const routes={
+  lead:['青岚 · 协调者','分配工作，核对改动并执行内部验收。','需要派工、只读约束和内部验收工具。',['chat','coordination','review']],
+  dev:['阿堤 · 开发工程师','在独立工作树中编辑文件、运行测试。','需要工作树写入和受控测试能力。',['chat','work']],
+  summary:['青岚 · 最终汇总','根据已验收的结果撰写交付，保留原协调配置。','需要受限的文本生成能力。',['chat']],
+  chat:['仅用于对话','作为文本助手回答问题，不绑定执行岗位。','当前示例未验证独立文本模式。',['chat']]
+};
+const samples=[{"schemaVersion":1,"name":"大雁 · 日常协调","adapter":"dsh","model":"deepseek-flash","allowedUses":["chat","coordination","review"],"limits":{"maxConcurrent":1,"timeoutSeconds":600}},{"schemaVersion":1,"name":"河狸 · 开发","adapter":"dsh","model":"deepseek-v4-pro","allowedUses":["chat","work"],"limits":{"maxConcurrent":2,"timeoutSeconds":1800}},{"schemaVersion":1,"name":"本地模型 · 交付摘要","adapter":"http-chat","model":"local-summary","allowedUses":["chat"],"limits":{"maxConcurrent":1,"timeoutSeconds":120}},{"schemaVersion":1,"name":"命令行 · 资料整理","adapter":"cli-stdio","allowedUses":["chat"],"limits":{"maxConcurrent":1,"timeoutSeconds":300}}];
+let saved=[{profile:samples[0],route:'lead'},{profile:samples[2],route:'summary'},{profile:samples[3],route:'chat'}];
+let index=-1, route='dev', verified=false, dirty=false, dataText='';
+const adapter=()=>adapters[$('adapter').value];
+for(const [key,item] of Object.entries(adapters)) $('adapter').add(new Option(item[0],key));
+function renderList(){
+  $('items').replaceChildren();
+  $('count').textContent=saved.length+' 份';
+  $('add').classList.toggle('active',index<0);
+  for(const [i,item] of saved.entries()){
+    const button=document.createElement('button');
+    button.type='button';
+    button.classList.toggle('active',i===index);
+    button.innerHTML='<span class="glyph"></span><span><strong></strong><small></small></span>';
+    button.querySelector('.glyph').textContent=adapters[item.profile.adapter][1];
+    button.querySelector('strong').textContent=item.profile.name;
+    button.querySelector('small').textContent=item.route?routes[item.route][0]:'已保存 · 未绑定';
+    button.onclick=()=>switchTo(i);
+    $('items').append(button);
+  }
+}
+function renderRoutes(){
+  const allowed=adapter()[5];
+  if(!allowed.includes(route)) route=allowed[0];
+  $('routes').replaceChildren();
+  for(const [key,[title,description,why]] of Object.entries(routes)){
+    const label=document.createElement('label');
+    label.className='route';
+    label.innerHTML='<input type="radio" name="route"><span><b></b><small></small></span>';
+    const radio=label.querySelector('input');
+    radio.checked=route===key;
+    radio.disabled=!allowed.includes(key);
+    radio.value=key;
+    radio.onchange=()=>{route=key;dirty=true;renderStatus()};
+    label.querySelector('b').textContent=title;
+    label.querySelector('small').textContent=radio.disabled?why:description;
+    $('routes').append(label);
+  }
+  $('status').textContent=adapter()[4];
+  renderStatus();
+}
+function renderStatus(){
+  const conflict=saved.find((item,i)=>i!==index && item.route===route && route!=='chat');
+  $('current').textContent=conflict?'启用后将替换「'+conflict.profile.name+'」在此岗位的绑定，原配置仍保留。':'这项选择不会改变其他同事的配置。';
+  $('probeMsg').className=verified?'ok':'';
+  $('probeMsg').textContent=verified?'✓ 模拟探测通过，仅示意能力':'离线演示，不执行命令或调用模型。';
+  $('save').disabled=!verified;
+  $('notice').textContent=verified?'仅在此页面生效，刷新后还原。':'模拟探测通过后可以保存。';
+}
+function setupAdapter(){
+  const id=$('adapter').value;
+  $('binding').replaceChildren(new Option(adapter()[2],'local'),new Option('模拟连接不可用','down'));
+  const noModel=['cli-stdio','demo'].includes(id);
+  $('modelRow').hidden=noModel;
+  $('model').disabled=noModel;
+  $('model').required=id==='http-chat';
+  $('model').value=adapter()[3];
+  $('model').placeholder='使用本机默认模型';
+  $('hint').textContent=id==='http-chat'?'真实配置需在本机绑定服务地址和凭据。':'本页不访问真实程序或账号。';
+}
+function switchTo(i){
+  if(dirty && !confirm('放弃本页尚未保存的编辑？'))return;
+  index=i;
+  dirty=false;
+  const item=i<0?{profile:samples[1],route:'dev'}:saved[i];
+  const p=item.profile;
+  $('title').textContent=i<0?'新增':'编辑';
+  $('name').value=p.name;
+  $('adapter').value=p.adapter;
+  setupAdapter();
+  $('model').value=p.model||'';
+  $('model').setCustomValidity('');
+  $('parallel').value=p.limits.maxConcurrent;
+  $('timeout').value=p.limits.timeoutSeconds;
+  route=item.route||adapter()[5][0];
+  verified=i>=0;
+  renderList();
+  renderRoutes();
+}
+function readProfile(){
+  const model=$('model').value.trim();
+  $('model').setCustomValidity(model&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/+-]*$/.test(model)?'请使用有效模型名，不能以符号开头。':'');
+  if(!$('form').reportValidity())return null;
+  const p={schemaVersion:1,name:$('name').value.trim(),adapter:$('adapter').value,allowedUses:routes[route][3],limits:{maxConcurrent:Number($('parallel').value),timeoutSeconds:Number($('timeout').value)}};
+  if(model)p.model=model;
+  return p;
+}
+$('add').onclick=()=>{switchTo(-1);$('name').select()};
+$('adapter').onchange=()=>{verified=false;dirty=true;setupAdapter();renderRoutes()};
+$('form').oninput=e=>{
+  if(e.target.name==='route')return;
+  $('model').setCustomValidity('');
+  dirty=true;
+  if(e.target.id!=='name')verified=false;
+  renderStatus();
+};
+$('probe').onclick=()=>{
+  if(!readProfile())return;
+  verified=$('binding').value==='local';
+  renderStatus();
+  if(!verified)$('probeMsg').textContent='连接失败。请切换本机连接后再试。';
+};
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  if(!verified)return;
+  const profile=readProfile();
+  if(!profile)return;
+  if(saved.some((item,i)=>i!==index&&item.profile.name===profile.name)){
+    $('notice').textContent='这个名称已使用，请换一个名称。';
+    return;
+  }
+  if(route!=='chat')for(const item of saved)if(item.route===route)item.route=null;
+  if(index<0)index=saved.length;
+  saved[index]={profile,route};
+  dirty=false;
+  switchTo(index);
+  $('notice').textContent='已在原型中保存 · '+routes[route][0]+'。刷新后还原。';
+};
+$('preview').onclick=()=>{
+  const p=readProfile();
+  if(!p)return;
+  dataText=JSON.stringify(p,null,2);
+  $('json').textContent=dataText;
+  $('dialog').showModal();
+};
+$('close').onclick=()=>$('dialog').close();
+$('download').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([dataText],{type:'application/json'}));
+  a.download='woodland-profile.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+};
+switchTo(-1);
+</script>
+</html>

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import readline from 'node:readline';
+import { spawn as crossSpawn, spawnSync as crossSpawnSync } from 'cross-spawn';
 import type {
   Agent,
   EventKind,
@@ -14,12 +14,6 @@ import type {
   Task,
 } from '../shared/types';
 import { dataDir, demoDelayMs } from './config';
-
-const require = createRequire(import.meta.url);
-const crossSpawn = require('cross-spawn') as {
-  spawn: typeof import('node:child_process').spawn;
-  spawnSync: typeof import('node:child_process').spawnSync;
-};
 
 /* ----------------------------- capability probe ---------------------------- */
 
@@ -89,7 +83,7 @@ function claudeCommand(): string {
 let probeCache: { at: number; value: RuntimeInfo[] } | null = null;
 
 function probe(command: string, args: string[], timeout = 8_000) {
-  const r: any = crossSpawn.spawnSync(command, args, {
+  const r: any = crossSpawnSync(command, args, {
     encoding: 'utf8',
     timeout,
     windowsHide: true,
@@ -257,7 +251,7 @@ interface ProcessResult {
 }
 
 class ManagedProcess {
-  child: ReturnType<typeof crossSpawn.spawn>;
+  child: ReturnType<typeof crossSpawn>;
   closed: Promise<ProcessResult>;
   stdoutLines: string[] = [];
   private stderrLines: string[] = [];
@@ -275,7 +269,7 @@ class ManagedProcess {
     this.closed = new Promise<ProcessResult>((resolve) => {
       this.resolveClosed = resolve;
     });
-    this.child = crossSpawn.spawn(command, args, {
+    this.child = crossSpawn(command, args, {
       cwd: options.cwd,
       env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', ...(options.env || {}) },
       stdio: ['pipe', 'pipe', 'pipe'],

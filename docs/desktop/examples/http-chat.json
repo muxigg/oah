@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "name": "本地模型 · 交付摘要",
+  "adapter": "http-chat",
+  "model": "local-summary",
+  "allowedUses": [
+    "chat"
+  ],
+  "limits": {
+    "maxConcurrent": 1,
+    "timeoutSeconds": 120
+  }
+}

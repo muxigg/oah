@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "name": "大雁 · 日常协调",
+  "adapter": "dsh",
+  "model": "deepseek-flash",
+  "allowedUses": [
+    "chat",
+    "coordination",
+    "review"
+  ],
+  "limits": {
+    "maxConcurrent": 1,
+    "timeoutSeconds": 600
+  }
+}

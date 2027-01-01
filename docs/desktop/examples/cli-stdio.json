@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "命令行 · 资料整理",
+  "adapter": "cli-stdio",
+  "allowedUses": [
+    "chat"
+  ],
+  "limits": {
+    "maxConcurrent": 1,
+    "timeoutSeconds": 300
+  }
+}

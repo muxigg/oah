@@ -1,0 +1,102 @@
+# 林地 · Windows 桌面版
+
+这是 Windows 桌面版的独立目录，不修改原有 Web 开发方式。
+
+## 当前里程碑
+
+已完成的桌面基础壳：
+
+- Electron 主窗口直接打开现有的 React 界面，不启动系统浏览器、不显示地址栏
+- 后端以 Electron `utilityProcess` 运行打包后的 `engine/server.mjs`
+- Node 运行时随 Electron 提供，不要求用户另外安装 Node
+- 随机回环端口；每次启动生成桌面会话令牌，Electron 自动给 API/SSE 请求附加令牌
+- 数据写入用户目录，不写入安装目录
+- 单实例运行、窗口关闭后停止内置引擎、引擎异常退出提示
+- 生成 Windows x64 单文件便携版：`release/Woodland-Portable-0.1.0.exe`
+
+完整规划见 [桌面版设计稿](../docs/desktop/README.md)。
+
+## 本地开发
+
+前置条件：Node 24、pnpm、Windows Git。
+
+```powershell
+# 仓库根目录
+pnpm install
+pnpm build
+
+# windows 目录
+cd windows
+npm install
+npm run build:engine
+npm start
+```
+
+开发模式默认把数据放在 `windows/.dev-data/`。可以用 `WOODLAND_HOME` 或 `WOODLAND_DATA_DIR` 覆盖。
+
+如果是在自动化/IDE 的终端里启动 Electron，先确认没有继承 `ELECTRON_RUN_AS_NODE=1`，否则 Electron 会被当作 Node 执行并立即退出：
+
+```powershell
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+```
+
+## 构建 Windows 便携版
+
+```powershell
+cd windows
+npm run build:win
+```
+
+产物：
+
+- `release/Woodland-Portable-0.1.0.exe`：可直接双击的单文件便携版
+- `release/win-unpacked/Woodland.exe`：解包后的同一份应用，用于调试和集成测试
+
+网络访问 GitHub Release 失败时，可以使用 Electron 镜像：
+
+```powershell
+$env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
+$env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
+```
+
+`pnpm run build:win` 会先做根目录前端构建，再通过 `scripts/build-engine.mjs` 用 esbuild 把 Node 服务及依赖打成单文件，并复制运行资源到 `engine/`，最后由 electron-builder 打包。`engine/`、`node_modules/`、`release/` 不进入 Git。
+
+## 数据位置
+
+正式版默认使用：
+
+```text
+%LOCALAPPDATA%\Woodland\data\        SQLite、备份、工作树、日志等
+%LOCALAPPDATA%\Woodland\desktop\     Electron 用户目录/缓存
+%LOCALAPPDATA%\Woodland\logs\desktop.log
+```
+
+`WOODLAND_HOME` 可以把整个根切到别处；`WOODLAND_DATA_DIR` 只覆盖数据目录。
+
+## 桌面鉴权
+
+设置 `OAH_DESKTOP_TOKEN` 后，除 `/api/agent-tools/*` 外的 `/api/*` 都需要请求头：
+
+```text
+x-woodland-desktop-token: <本次启动令牌>
+```
+
+渲染进程不能直接拿到 Node；preload 只暴露只读的 `window.woodlandDesktop`。Agent 助手 CLI 继续用各自运行期徽章访问 `/api/agent-tools/*`，不需要桌面令牌。普通 Web 开发模式和现有测试不设置该变量，行为保持不变。
+
+## 已做的验证
+
+- 单独从 `windows/engine` 启动打包后的服务：无令牌 401、正确令牌 200，静态页面可加载
+- `release/win-unpacked/Woodland.exe`：窗口加载、`window.woodlandDesktop`、`/api/health`、`/api/bootstrap`、EventSource 鉴权均通过
+- `release/Woodland-Portable-0.1.0.exe`：实际解包启动后连接窗口，确认界面、API、临时数据目录正常，关闭窗口后进程退出
+- 原 Web 测试：`pnpm test` 50/50、`pnpm test:ui` 通过
+
+## 尚未完成（下一批）
+
+当前是桌面壳第一里程碑，不是完整的设计稿交付：
+
+- `runtime_profiles`、`AgentDriver` 注册表、配置版本化、本地凭据存储
+- 托盘常驻、关闭确认、后台继续任务、自动更新
+- 首次启动向导、旧数据导入、依赖体检
+- 应用图标、代码签名、安装版（NSIS）、arm64
+- 将界面 API 从回环 HTTP 逐步切到 IPC
+- 旧设计中列出的备份完整恢复、迁移锁、所有事件定向失效等 P0 可靠性改造

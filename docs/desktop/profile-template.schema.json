@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "林地 · Agent 连接配置导出模板 v1（设计稿）",
+  "description": "便携模板仅允许非敏感字段。导入后分配本地 ID 并禁用，绑定本机连接且验证能力后才能启用。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "adapter", "allowedUses", "limits"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S" },
+    "adapter": { "enum": ["dsh", "claude", "codex", "demo", "cli-stdio", "http-chat", "acp-stdio"] },
+    "model": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]*$" },
+    "allowedUses": {
+      "description": "配置申请的用途上限。不会自动获得相应的工具或权限。",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["chat", "work", "coordination", "review"] }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxConcurrent", "timeoutSeconds"],
+      "properties": {
+        "maxConcurrent": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "timeoutSeconds": { "type": "integer", "minimum": 10, "maximum": 7200 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "adapter": { "enum": ["cli-stdio", "http-chat"] } } },
+      "then": { "properties": { "allowedUses": { "const": ["chat"] } } }
+    },
+    {
+      "if": { "properties": { "adapter": { "const": "http-chat" } } },
+      "then": { "properties": { "model": true }, "required": ["model"] }
+    },
+    {
+      "if": { "properties": { "adapter": { "enum": ["demo", "cli-stdio"] } } },
+      "then": { "not": { "properties": { "model": true }, "required": ["model"] } }
+    },
+    {
+      "if": { "properties": { "adapter": { "const": "demo" } } },
+      "then": { "properties": { "allowedUses": { "type": "array", "items": { "enum": ["chat", "work"] } } } }
+    }
+  ]
+}
