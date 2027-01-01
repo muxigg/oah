@@ -8,7 +8,9 @@ import {
   CREDENTIAL_SCHEME,
   deleteRuntimeCredential,
   getRuntimeCredential,
+  prepareRuntimeCredentials,
   protectCredential,
+  SAFE_STORAGE_SCHEME,
   setRuntimeCredential,
   unprotectCredential,
 } from '../server/credentialVault';
@@ -46,6 +48,53 @@ test('Windows DPAPI 加密保存并解密 API Key，数据库只存密文', { sk
     assert.equal(deleteRuntimeCredential(db, profile.id, 'apiKey'), true);
     assert.equal(getRuntimeCredential(db, profile.id, 'apiKey'), null);
     assert.deepEqual(getRuntimeProfile(db, profile.id)!.credentials, []);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('桌面启动把 DPAPI 密文迁移为 safeStorage 并预加载凭据', { skip: process.platform !== 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-credential-migration-'));
+  const db = openDatabase(dir);
+  try {
+    const legacy = createRuntimeProfile(db, {
+      name: '旧 DPAPI 凭据',
+      adapterId: 'http-chat',
+      settings: { endpoint: 'https://legacy.example.com/v1/chat/completions' },
+    });
+    const preloaded = createRuntimeProfile(db, {
+      name: '已由 safeStorage 保存',
+      adapterId: 'http-chat',
+      settings: { endpoint: 'https://desktop.example.com/v1/chat/completions' },
+    });
+    const broken = createRuntimeProfile(db, {
+      name: '损坏的桌面凭据',
+      adapterId: 'http-chat',
+      settings: { endpoint: 'https://broken.example.com/v1/chat/completions' },
+    });
+    setRuntimeCredential(db, legacy.id, 'apiKey', 'legacy-secret');
+    const fakeBridge = {
+      encrypt: async (value: string) => Buffer.from(`safe:${value}`, 'utf8').toString('base64'),
+      decrypt: async (ciphertext: string) => {
+        const decoded = Buffer.from(ciphertext, 'base64').toString('utf8');
+        if (!decoded.startsWith('safe:')) throw new Error('测试密文损坏');
+        return decoded.slice(5);
+      },
+    };
+    const insert = db.prepare(
+      `INSERT INTO runtime_profile_credentials (profile_id, kind, scheme, ciphertext, created_at, updated_at) VALUES (?, 'apiKey', ?, ?, ?, ?)`,
+    );
+    const stamp = new Date().toISOString();
+    insert.run(preloaded.id, SAFE_STORAGE_SCHEME, await fakeBridge.encrypt('desktop-secret'), stamp, stamp);
+    insert.run(broken.id, SAFE_STORAGE_SCHEME, Buffer.from('not-safe-data').toString('base64'), stamp, stamp);
+
+    await prepareRuntimeCredentials(db, fakeBridge);
+    const migrated = db.prepare('SELECT scheme, ciphertext FROM runtime_profile_credentials WHERE profile_id = ?').get(legacy.id) as any;
+    assert.equal(migrated.scheme, SAFE_STORAGE_SCHEME);
+    assert.equal(getRuntimeCredential(db, legacy.id, 'apiKey'), 'legacy-secret');
+    assert.equal(getRuntimeCredential(db, preloaded.id, 'apiKey'), 'desktop-secret');
+    assert.throws(() => getRuntimeCredential(db, broken.id, 'apiKey'), /无法读取/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -32,7 +32,8 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
-import { deleteRuntimeCredential, getRuntimeCredential, setRuntimeCredential } from './credentialVault';
+import { deleteRuntimeCredential, getRuntimeCredential, prepareRuntimeCredentials, saveRuntimeCredential } from './credentialVault';
+import { connectDesktopCredentialBridge } from './desktopCredentialBridge';
 import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
@@ -80,6 +81,8 @@ const listenPort = port();
 const db: DB = openDatabase(dir);
 seedBuiltinRoles(db);
 ensureDemoProject(db, dir);
+connectDesktopCredentialBridge();
+await prepareRuntimeCredentials(db);
 
 /* ------------------------------- event stream ------------------------------ */
 
@@ -218,13 +221,13 @@ app.patch('/api/runtime-profiles/:id', (req, res) => {
   res.json(updateRuntimeProfile(db, req.params.id, body));
 });
 
-app.put('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
+app.put('/api/runtime-profiles/:id/credentials/:kind', async (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
   if (req.params.kind !== 'apiKey') throw new HttpError(400, '不支持的凭据类型。');
   if (profile.adapterId !== 'http-chat') throw new HttpError(400, '只有 HTTP Chat 配置支持保存本机 API Key。');
   const body = parse(runtimeCredentialSchema, req.body ?? {});
-  setRuntimeCredential(db, profile.id, 'apiKey', body.value);
+  await saveRuntimeCredential(db, profile.id, 'apiKey', body.value);
   res.json(getRuntimeProfile(db, profile.id));
 });
 

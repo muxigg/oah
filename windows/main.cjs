@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, session, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, dialog, session, shell, utilityProcess, safeStorage } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -75,6 +75,54 @@ async function waitForHealth(port, token) {
   throw lastError || new Error('后端启动超时');
 }
 
+function attachEngineCredentialBridge(child) {
+  child.on('message', (message) => {
+    if (!message || message.type !== 'woodland:credential-request' || typeof message.id !== 'string') return;
+    void (async () => {
+      let response;
+      try {
+        if (typeof message.value !== 'string') throw new Error('凭据请求格式无效。');
+        if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows 安全存储当前不可用。');
+        if (message.action === 'encrypt') {
+          if (message.value.length > 8192) throw new Error('API Key 过长。');
+          const encrypted = await safeStorage.encryptStringAsync(message.value);
+          response = {
+            type: 'woodland:credential-response',
+            id: message.id,
+            ok: true,
+            value: encrypted.toString('base64'),
+          };
+        } else if (message.action === 'decrypt') {
+          if (message.value.length > 2_000_000) throw new Error('凭据数据过长。');
+          const decrypted = await safeStorage.decryptStringAsync(Buffer.from(message.value, 'base64'));
+          if (typeof decrypted?.result !== 'string') throw new Error('安全存储没有返回文本凭据。');
+          response = {
+            type: 'woodland:credential-response',
+            id: message.id,
+            ok: true,
+            value: decrypted.result,
+          };
+        } else {
+          throw new Error('不支持的凭据操作。');
+        }
+      } catch (error) {
+        // Never log credential request values or decrypted text.
+        response = {
+          type: 'woodland:credential-response',
+          id: message.id,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      try {
+        child.postMessage(response);
+      } catch {
+        /* the engine has exited; its pending request will time out */
+      }
+    })();
+  });
+}
+
 async function startEngine() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(profileDir, { recursive: true });
@@ -84,7 +132,7 @@ async function startEngine() {
   enginePort = await freePort();
   engineToken = crypto.randomBytes(32).toString('hex');
   appendLog(`starting engine on 127.0.0.1:${enginePort}; data=${dataDir}`);
-  engine = utilityProcess.fork(engineEntry, [], {
+  const child = utilityProcess.fork(engineEntry, [], {
     cwd: engineRoot,
     serviceName: 'Woodland Engine',
     stdio: 'pipe',
@@ -96,6 +144,8 @@ async function startEngine() {
       OAH_DESKTOP_TOKEN: engineToken,
     },
   });
+  engine = child;
+  attachEngineCredentialBridge(child);
   engine.stdout?.on('data', (chunk) => {
     const text = chunk.toString();
     process.stdout.write(`[engine] ${text}`);

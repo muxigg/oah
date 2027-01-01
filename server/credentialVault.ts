@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { RuntimeCredentialKind, RuntimeProfileCredential } from '../shared/types';
+import { connectedDesktopCredentialBridge, type DesktopCredentialBridge } from './desktopCredentialBridge';
 import { nowIso, type DB } from './db';
 import { HttpError } from './errors';
 
 export const CREDENTIAL_SCHEME = 'dpapi-current-user-v1';
+export const SAFE_STORAGE_SCHEME = 'electron-safe-storage-v1';
 const ENTROPY = 'Woodland.Credentials.v1';
 
 const PROTECT_SCRIPT = [
@@ -24,6 +26,7 @@ const UNPROTECT_SCRIPT = [
 ].join('\n');
 
 const credentialCache = new Map<string, { ciphertext: string; value: string }>();
+const credentialErrors = new Map<string, string>();
 
 function cacheKey(profileId: string, kind: RuntimeCredentialKind): string {
   return `${profileId}\u0000${kind}`;
@@ -92,22 +95,106 @@ export function listRuntimeProfileCredentials(db: DB, profileId: string): Runtim
     .map((row) => ({ kind: row.kind, createdAt: row.created_at, updatedAt: row.updated_at }));
 }
 
-export function setRuntimeCredential(db: DB, profileId: string, kind: RuntimeCredentialKind, value: string): void {
+function normalizeCredentialValue(value: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, 'API Key 不能为空。');
   if (value.length > 8192) throw new HttpError(400, 'API Key 不能超过 8192 个字符。');
-  const plaintext = value.trim();
-  const ciphertext = protectCredential(plaintext);
+  return value.trim();
+}
+
+function storeEncryptedCredential(
+  db: DB,
+  profileId: string,
+  kind: RuntimeCredentialKind,
+  plaintext: string,
+  scheme: string,
+  ciphertext: string,
+): void {
   const stamp = nowIso();
   db.prepare(
     `INSERT INTO runtime_profile_credentials (profile_id, kind, scheme, ciphertext, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(profile_id, kind) DO UPDATE SET scheme = excluded.scheme, ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
-  ).run(profileId, kind, CREDENTIAL_SCHEME, ciphertext, stamp, stamp);
-  credentialCache.set(cacheKey(profileId, kind), { ciphertext, value: plaintext });
+  ).run(profileId, kind, scheme, ciphertext, stamp, stamp);
+  const key = cacheKey(profileId, kind);
+  credentialCache.set(key, { ciphertext, value: plaintext });
+  credentialErrors.delete(key);
+}
+
+export function setRuntimeCredential(db: DB, profileId: string, kind: RuntimeCredentialKind, value: string): void {
+  const plaintext = normalizeCredentialValue(value);
+  const ciphertext = protectCredential(plaintext);
+  storeEncryptedCredential(db, profileId, kind, plaintext, CREDENTIAL_SCHEME, ciphertext);
+}
+
+/** Desktop mode encrypts through Electron main-process safeStorage. */
+export async function saveRuntimeCredential(db: DB, profileId: string, kind: RuntimeCredentialKind, value: string): Promise<void> {
+  const plaintext = normalizeCredentialValue(value);
+  const bridge = connectedDesktopCredentialBridge();
+  if (!bridge) {
+    setRuntimeCredential(db, profileId, kind, plaintext);
+    return;
+  }
+  let ciphertext: string;
+  try {
+    ciphertext = await bridge.encrypt(plaintext);
+  } catch (error) {
+    throw new HttpError(500, `Electron 安全存储未能加密 API Key：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(ciphertext)) {
+    throw new HttpError(500, 'Electron 安全存储返回了无法识别的加密结果。');
+  }
+  storeEncryptedCredential(db, profileId, kind, plaintext, SAFE_STORAGE_SCHEME, ciphertext);
+}
+
+/**
+ * Decrypt credentials before the desktop engine starts serving requests. Rows
+ * written by the Web-mode DPAPI path are re-encrypted with safeStorage during
+ * the same pass. A single unreadable row must not prevent the app from booting.
+ */
+export async function prepareRuntimeCredentials(
+  db: DB,
+  bridgeOverride?: DesktopCredentialBridge | null,
+): Promise<void> {
+  const bridge = bridgeOverride === undefined ? connectedDesktopCredentialBridge() : bridgeOverride;
+  if (!bridge) return;
+  const rows = db.prepare('SELECT profile_id, kind, scheme, ciphertext FROM runtime_profile_credentials').all() as Array<{
+    profile_id: string;
+    kind: string;
+    scheme: string;
+    ciphertext: string;
+  }>;
+  for (const row of rows) {
+    if (row.kind !== 'apiKey') continue;
+    const key = cacheKey(row.profile_id, row.kind as RuntimeCredentialKind);
+    try {
+      if (row.scheme === SAFE_STORAGE_SCHEME) {
+        const value = await bridge.decrypt(row.ciphertext);
+        credentialCache.set(key, { ciphertext: row.ciphertext, value });
+        credentialErrors.delete(key);
+        continue;
+      }
+      if (row.scheme === CREDENTIAL_SCHEME) {
+        const value = unprotectCredential(row.ciphertext);
+        const ciphertext = await bridge.encrypt(value);
+        db.prepare(
+          'UPDATE runtime_profile_credentials SET scheme = ?, ciphertext = ? WHERE profile_id = ? AND kind = ? AND ciphertext = ?',
+        ).run(SAFE_STORAGE_SCHEME, ciphertext, row.profile_id, row.kind, row.ciphertext);
+        credentialCache.set(key, { ciphertext, value });
+        credentialErrors.delete(key);
+        continue;
+      }
+      throw new Error('保存的 API Key 使用了无法识别的保护方式。');
+    } catch (error) {
+      credentialCache.delete(key);
+      credentialErrors.set(key, error instanceof Error ? error.message : String(error));
+    }
+  }
 }
 
 export function deleteRuntimeCredential(db: DB, profileId: string, kind: RuntimeCredentialKind): boolean {
-  credentialCache.delete(cacheKey(profileId, kind));
+  const key = cacheKey(profileId, kind);
+  credentialCache.delete(key);
+  credentialErrors.delete(key);
   return Number((db.prepare('DELETE FROM runtime_profile_credentials WHERE profile_id = ? AND kind = ?').run(profileId, kind) as any).changes) > 0;
 }
 
@@ -116,11 +203,18 @@ export function getRuntimeCredential(db: DB, profileId: string, kind: RuntimeCre
     | { scheme: string; ciphertext: string }
     | undefined;
   if (!row) return null;
-  if (row.scheme !== CREDENTIAL_SCHEME) throw new HttpError(409, '保存的 API Key 使用了无法识别的保护方式，请重新保存。');
   const key = cacheKey(profileId, kind);
   const cached = credentialCache.get(key);
   if (cached?.ciphertext === row.ciphertext) return cached.value;
-  const value = unprotectCredential(row.ciphertext);
-  credentialCache.set(key, { ciphertext: row.ciphertext, value });
-  return value;
+  if (row.scheme === CREDENTIAL_SCHEME) {
+    const value = unprotectCredential(row.ciphertext);
+    credentialCache.set(key, { ciphertext: row.ciphertext, value });
+    return value;
+  }
+  if (row.scheme === SAFE_STORAGE_SCHEME) {
+    const error = credentialErrors.get(key);
+    if (error) throw new HttpError(409, `已保存的 API Key 无法读取：${error}`);
+    throw new HttpError(409, '这份 API Key 由 Electron 安全存储保护，但当前进程还没有解密它。请重新打开桌面应用。');
+  }
+  throw new HttpError(409, '保存的 API Key 使用了无法识别的保护方式，请重新保存。');
 }
