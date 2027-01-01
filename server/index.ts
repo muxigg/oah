@@ -195,6 +195,7 @@ const runtimeProfileSchema = z.object({
   adapterId: z.string().min(1, '请选择运行方式'),
   model: z.string().trim().max(100).nullable().optional(),
   enabled: z.boolean().optional(),
+  settings: z.unknown().optional(),
 });
 
 app.get('/api/runtime-profiles', (_req, res) => {

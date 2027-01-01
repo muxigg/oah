@@ -1201,6 +1201,22 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
 
   const demoProfile = await api('POST', '/api/runtime-profiles', { name: '彩排专用', adapterId: 'demo' }, 201);
   assert.equal(demoProfile.model, null);
+  const missingCommand = await api('POST', '/api/runtime-profiles', { name: '缺命令', adapterId: 'cli-stdio' }, 400);
+  assert.match(missingCommand.error, /可执行程序/);
+  const insecureHttp = await api('POST', '/api/runtime-profiles', {
+    name: '不安全的 HTTP', adapterId: 'http-chat', model: 'local', settings: { endpoint: 'http://example.com/v1/chat/completions' },
+  }, 400);
+  assert.match(insecureHttp.error, /必须使用 HTTPS/);
+  const cliProfile = await api('POST', '/api/runtime-profiles', {
+    name: 'CLI 回显', adapterId: 'cli-stdio', settings: { command: 'C:/tools/echo.exe', args: ['--mode', 'echo'] },
+  }, 201);
+  assert.equal(cliProfile.model, null);
+  assert.deepEqual(cliProfile.settings, { command: 'C:/tools/echo.exe', args: ['--mode', 'echo'] });
+  const httpProfile = await api('POST', '/api/runtime-profiles', {
+    name: '本地兼容模型', adapterId: 'http-chat', model: 'local-chat', settings: { endpoint: 'https://example.com/v1/chat/completions', apiKeyEnv: 'LOCAL_CHAT_KEY' },
+  }, 201);
+  assert.equal(httpProfile.settings.endpoint, 'https://example.com/v1/chat/completions');
+  assert.equal(httpProfile.settings.apiKeyEnv, 'LOCAL_CHAT_KEY');
   const demoAgent = await api('POST', `/api/projects/${project.id}/agents`, {
     roleId: beaver.id,
     name: '彩排配置同事',

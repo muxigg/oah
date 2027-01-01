@@ -2,6 +2,13 @@ import type { SpeciesId } from './species';
 import type { SandboxMode, ToolGroup } from './policy';
 
 export type RuntimeId = string;
+
+export interface RuntimeProfileSettings {
+  command?: string;
+  args?: string[];
+  endpoint?: string;
+  apiKeyEnv?: string;
+}
 export type TaskStatus = 'todo' | 'in_progress' | 'awaiting_review' | 'done' | 'blocked';
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type Priority = 'low' | 'normal' | 'high';
@@ -238,6 +245,7 @@ export interface Agent {
   runtime: RuntimeId;
   model: string | null;
   defaultProfileId: string | null;
+  profileSettings?: RuntimeProfileSettings;
   createdAt: string;
   retiredAt: string | null;
 }
@@ -247,6 +255,7 @@ export interface RuntimeProfile {
   name: string;
   adapterId: RuntimeId;
   model: string | null;
+  settings: RuntimeProfileSettings;
   enabled: boolean;
   revision: number;
   createdAt: string;

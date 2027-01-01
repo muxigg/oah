@@ -390,6 +390,7 @@ export class RunManager {
         prompt: run.prompt,
         resumeSessionId,
         env: agentEnv,
+        profileSettings: agent.profileSettings,
         onEvent: (kind, title, text, metadata) => {
           addEvent(this.db, currentRun(), project.id, kind, title, text, metadata);
           if (kind === 'assistant' && text && this.active.has(run.id)) {

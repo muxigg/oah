@@ -197,6 +197,10 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
   const [name, setName] = useState('');
   const [adapterId, setAdapterId] = useState<RuntimeId>('dsh');
   const [model, setModel] = useState('');
+  const [command, setCommand] = useState('');
+  const [argsText, setArgsText] = useState('');
+  const [endpoint, setEndpoint] = useState('');
+  const [apiKeyEnv, setApiKeyEnv] = useState('');
   const [enabled, setEnabled] = useState(true);
   const { pending, error, run } = useSubmit();
   const runtimes = bootstrap.data?.runtimes ?? [];
@@ -207,6 +211,10 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
     setName(existing.name);
     setAdapterId(existing.adapterId);
     setModel(existing.model || '');
+    setCommand(existing.settings.command || '');
+    setArgsText((existing.settings.args || []).join('\n'));
+    setEndpoint(existing.settings.endpoint || '');
+    setApiKeyEnv(existing.settings.apiKeyEnv || '');
     setEnabled(existing.enabled);
     setInitialized(true);
   }, [existing, initialized]);
@@ -219,6 +227,11 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
         adapterId,
         model: adapter?.supportsModel ? model.trim() || null : null,
         enabled,
+        settings: adapterId === 'cli-stdio'
+          ? { command: command.trim(), args: argsText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean) }
+          : adapterId === 'http-chat'
+            ? { endpoint: endpoint.trim(), ...(apiKeyEnv.trim() ? { apiKeyEnv: apiKeyEnv.trim() } : {}) }
+            : {},
       };
       if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
       else await api('POST', '/api/runtime-profiles', payload);
@@ -261,6 +274,33 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             <span className="field-label">模型 <em>选填</em></span>
             <input className="field-input" value={model} onChange={(event) => setModel(event.target.value)} placeholder={adapter.defaultModel || '留空使用这个运行方式的默认模型'} maxLength={100} />
           </label>
+        ) : null}
+        {adapterId === 'cli-stdio' ? (
+          <>
+            <label className="field">
+              <span className="field-label">可执行程序</span>
+              <input className="field-input" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="例如：C:\Tools\my-agent.exe" required spellCheck={false} />
+              <span className="field-hint">完整提示词从 stdin 传入，stdout 的文本作为交付说明；程序不会拿到团队工具或修改仓库的指令。</span>
+            </label>
+            <label className="field">
+              <span className="field-label">参数 <em>选填，每行一个</em></span>
+              <textarea className="field-textarea" value={argsText} onChange={(event) => setArgsText(event.target.value)} rows={3} placeholder="每行一个参数，不经过 shell 拼接" spellCheck={false} />
+            </label>
+          </>
+        ) : null}
+        {adapterId === 'http-chat' ? (
+          <>
+            <label className="field">
+              <span className="field-label">接口地址</span>
+              <input className="field-input" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://example.com/v1/chat/completions" required spellCheck={false} />
+              <span className="field-hint">OpenAI 兼容的 chat/completions；只有 localhost 可以使用 HTTP，其他地址必须 HTTPS。</span>
+            </label>
+            <label className="field">
+              <span className="field-label">API Key 环境变量名 <em>选填</em></span>
+              <input className="field-input" value={apiKeyEnv} onChange={(event) => setApiKeyEnv(event.target.value)} placeholder="例如：MY_CHAT_API_KEY" spellCheck={false} />
+              <span className="field-hint">只保存环境变量名，不保存 Key 本身。启动林地的环境里设置这个变量后，会以 Bearer 方式发送。</span>
+            </label>
+          </>
         ) : null}
         {adapter?.permissionNote ? (
           <div className="form-callout"><ShieldCheck size={18} /><p>{adapter.permissionNote}</p></div>
@@ -393,7 +433,7 @@ function RuntimePicker({
 }) {
   return (
     <div className="runtime-grid" role="group" aria-label="工作方式">
-      {runtimes.map((runtime) => {
+      {runtimes.filter((runtime) => runtime.id !== 'cli-stdio' && runtime.id !== 'http-chat').map((runtime) => {
         const selected = runtime.id === value;
         return (
           <button

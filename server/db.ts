@@ -106,6 +106,7 @@ export function openDatabase(dir: string): DB {
       name TEXT NOT NULL,
       adapter_id TEXT NOT NULL,
       model TEXT,
+      config_json TEXT NOT NULL DEFAULT '{}',
       enabled INTEGER NOT NULL DEFAULT 1,
       revision INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
@@ -400,6 +401,10 @@ export function openDatabase(dir: string): DB {
   }
   if (!agentColumns.some((column) => column.name === 'default_profile_id')) {
     db.exec('ALTER TABLE agents ADD COLUMN default_profile_id TEXT');
+  }
+  const profileColumns = db.prepare('PRAGMA table_info(runtime_profiles)').all() as any[];
+  if (!profileColumns.some((column) => column.name === 'config_json')) {
+    db.exec("ALTER TABLE runtime_profiles ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'");
   }
   const roleColumns = db.prepare('PRAGMA table_info(roles)').all() as any[];
   const needsRolePolicy = !roleColumns.some((column) => column.name === 'allowed_tools');

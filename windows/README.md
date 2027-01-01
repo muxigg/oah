@@ -16,6 +16,7 @@
 - Agent 配置：可新增、编辑、启停可复用的运行配置（运行方式、模型、名称、版本号）；可绑定到同事，也可从配置直接招募
 - 旧同事按运行方式 + 模型自动迁移为默认 Agent 配置并绑定，重复启动不重复创建
 - 适配器注册入口：`registerAgentAdapter({ descriptor, start, probe })`，调度器从注册表查找运行方式
+- 通用协议：`cli-stdio`（提示词经 stdin → stdout 交付）和 `http-chat`（OpenAI 兼容 chat/completions，可选环境变量 Bearer key），在 Agent 配置中填写命令/接口地址
 - 任务与群聊运行时按同事绑定的 Agent 配置解析实际运行方式与模型；旧版直接填运行方式的同事继续兼容
 
 完整规划见 [桌面版设计稿](../docs/desktop/README.md)。
@@ -92,14 +93,14 @@ x-woodland-desktop-token: <本次启动令牌>
 - 单独从 `windows/engine` 启动打包后的服务：无令牌 401、正确令牌 200，静态页面可加载
 - `release/win-unpacked/Woodland.exe`：窗口加载、`window.woodlandDesktop`、`/api/health`、`/api/bootstrap`、EventSource 鉴权均通过
 - `release/Woodland-Portable-0.1.0.exe`：实际解包启动后连接窗口，确认界面、API、临时数据目录正常，关闭窗口后进程退出
-- 原 Web 测试：`pnpm test` 53/53、`pnpm test:ui` 通过
+- 原 Web 测试：`pnpm test` 55/55、`pnpm test:ui` 通过
 
 ## 尚未完成（下一批）
 
 当前是桌面壳第一里程碑，不是完整的设计稿交付：
 
-- 外部插件自动发现、通用协议适配器（当前可选内置注册的 dsh / claude / codex / demo）
-- 配置版本历史与不可变运行快照、本地凭据存储与模板导入导出
+- 外部插件自动发现、ACP 协议、配置模板导入导出与每配置连接测试
+- 配置版本历史与不可变运行快照、本地凭据安全存储
 - 托盘常驻、关闭确认、后台继续任务、自动更新
 - 首次启动向导、旧数据导入、依赖体检
 - 应用图标、代码签名、安装版（NSIS）、arm64

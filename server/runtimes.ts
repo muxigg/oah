@@ -11,6 +11,7 @@ import type {
   Run,
   RuntimeId,
   RuntimeInfo,
+  RuntimeProfileSettings,
   Task,
 } from '../shared/types';
 import { dataDir, demoDelayMs } from './config';
@@ -220,8 +221,87 @@ export interface AgentRunContext {
   prompt: string;
   resumeSessionId: string | null;
   env: Record<string, string>;
+  profileSettings?: RuntimeProfileSettings;
   onEvent(kind: EventKind, title: string, text: string, metadata?: unknown): void;
   onSession(sessionId: string): void;
+}
+
+function startCliStdio(ctx: AgentRunContext): AgentRunHandle {
+  const settings = ctx.profileSettings;
+  if (!settings?.command) return { cancel: () => {}, promise: Promise.resolve(makeFailure('CLI 配置缺少可执行程序路径。')) };
+  let cancelled = false;
+  let finished = false;
+  let child: ReturnType<typeof crossSpawn> | null = null;
+  const promise = new Promise<AgentRunOutcome>((resolve) => {
+    try {
+      child = crossSpawn(settings.command!, settings.args || [], {
+        cwd: ctx.cwd,
+        env: { ...process.env, ...ctx.env },
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      resolve(makeFailure(error instanceof Error ? error.message : String(error)));
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    const done = (outcome: AgentRunOutcome) => {
+      if (finished) return;
+      finished = true;
+      resolve(outcome);
+    };
+    child.stdout?.on('data', (chunk) => { stdout += String(chunk); });
+    child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
+    child.on('error', (error) => done(makeFailure(`无法启动 CLI：${error.message}`)));
+    child.on('close', (code) => {
+      if (cancelled) return done({ status: 'cancelled', exitCode: code, summary: '', error: '这一轮已被叫停。' });
+      if (code === 0) {
+        const summary = stdout.trim() || '外部 CLI 正常结束，但没有输出文本。';
+        ctx.onEvent('assistant', '', summary);
+        return done({ status: 'succeeded', exitCode: 0, summary });
+      }
+      done(makeFailure(stderr.trim().slice(-1800) || `CLI 退出码 ${code}`));
+    });
+    child.stdin?.on('error', () => { /* the child may close stdin early */ });
+    child.stdin?.end(ctx.prompt);
+  });
+  return { promise, cancel: () => { cancelled = true; try { child?.kill(); } catch { /* already gone */ } } };
+}
+
+function startHttpChat(ctx: AgentRunContext): AgentRunHandle {
+  const settings = ctx.profileSettings;
+  if (!settings?.endpoint) return { cancel: () => {}, promise: Promise.resolve(makeFailure('HTTP 配置缺少接口地址。')) };
+  const controller = new AbortController();
+  const apiKey = settings.apiKeyEnv ? process.env[settings.apiKeyEnv] : '';
+  const promise = (async (): Promise<AgentRunOutcome> => {
+    if (settings.apiKeyEnv && !apiKey) return makeFailure(`没有找到环境变量 ${settings.apiKeyEnv} 中的 API Key。`);
+    try {
+      const response = await fetch(settings.endpoint!, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+        body: JSON.stringify({ model: ctx.agent.model || undefined, messages: [{ role: 'user', content: ctx.prompt }] }),
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (!response.ok) return makeFailure(`HTTP Agent 返回 ${response.status}：${text.slice(0, 1800)}`);
+      let payload: any = null;
+      try { payload = JSON.parse(text); } catch { payload = text; }
+      const content = typeof payload === 'string'
+        ? payload
+        : Array.isArray(payload?.choices?.[0]?.message?.content)
+          ? payload.choices[0].message.content.map((part: any) => part?.text || '').join('')
+          : payload?.choices?.[0]?.message?.content || payload?.content || payload?.output_text || '';
+      const summary = String(content || '').trim();
+      if (!summary) return makeFailure('HTTP Agent 正常返回，但没有可读的文本响应。');
+      ctx.onEvent('assistant', '', summary);
+      return { status: 'succeeded', exitCode: 0, summary };
+    } catch (error) {
+      if (controller.signal.aborted) return { status: 'cancelled', exitCode: null, summary: '', error: '这一轮已被叫停。' };
+      return makeFailure(error instanceof Error ? error.message : String(error));
+    }
+  })();
+  return { promise, cancel: () => controller.abort() };
 }
 
 export interface AgentRunOutcome {
@@ -966,3 +1046,43 @@ adapterStarts.set('claude', (ctx) => startClaude(ctx, Boolean(ctx.resumeSessionI
 adapterStarts.set('codex', (ctx) => startCodex(ctx, Boolean(ctx.resumeSessionId)));
 adapterStarts.set('dsh', (ctx) => startDsh(ctx, Boolean(ctx.resumeSessionId)));
 adapterStarts.set('demo', (ctx) => startDemo(ctx));
+
+registerAgentAdapter({
+  descriptor: {
+    id: 'cli-stdio',
+    label: 'CLI · 标准输入输出',
+    description: '把完整提示词写入外部程序的标准输入，把标准输出作为交付说明；不下发修改仓库的命令，也不提供团队工具。',
+    supportsModel: false,
+    supportsResume: false,
+    capabilities: ['文本交付', '外部进程', '超时/取消'],
+    permissionNote: 'CLI 会以当前用户身份运行，不提供文件沙箱；请只绑定你信任的程序，并在 Agent 配置中填写绝对路径。',
+  },
+  probe: (descriptor) => ({
+    ...descriptor,
+    installed: true,
+    available: true,
+    statusLabel: '通过 Agent 配置使用',
+    detail: '在 Agent 配置中填写可执行程序后，测试连接或直接开工。',
+  }),
+  start: (ctx) => startCliStdio(ctx),
+});
+
+registerAgentAdapter({
+  descriptor: {
+    id: 'http-chat',
+    label: 'HTTP Chat',
+    description: '向 OpenAI 兼容的 chat/completions 接口发送一轮提示词，读取 choices[0].message.content 或 text 响应；不需要本地 Agent CLI。',
+    supportsModel: true,
+    supportsResume: false,
+    capabilities: ['文本交付', 'HTTP', '超时/取消'],
+    permissionNote: 'HTTP 适配器只发送提示词和模型名用于对话；凭据从配置指定的本机环境变量读取，不会写入配置。',
+  },
+  probe: (descriptor) => ({
+    ...descriptor,
+    installed: true,
+    available: true,
+    statusLabel: '通过 Agent 配置使用',
+    detail: '在 Agent 配置中填写接口地址和可选的 API Key 环境变量名。',
+  }),
+  start: (ctx) => startHttpChat(ctx),
+});

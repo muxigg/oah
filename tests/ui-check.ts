@@ -112,7 +112,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     const browserErrors: string[] = [];
     page.on('pageerror', (error) => browserErrors.push(String(error)));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') browserErrors.push(msg.text());
+      if (msg.type() === 'error') browserErrors.push(`${msg.text()} (${msg.location().url || 'unknown'})`);
     });
 
     await page.goto(base, { waitUntil: 'networkidle' });

@@ -6,7 +6,8 @@ import { errorMessage } from '../api';
 import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
 
-const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩' };
+const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩', 'cli-stdio': 'CLI', 'http-chat': 'API' };
+const PROFILE_ONLY_RUNTIMES = new Set(['cli-stdio', 'http-chat']);
 
 export default function RuntimesPage() {
   useDocumentTitle('Agent 配置');
@@ -23,6 +24,7 @@ export default function RuntimesPage() {
 
   const project = bootstrap.data?.projects.find((item) => item.id === currentProjectId);
   const profiles = bootstrap.data?.runtimeProfiles ?? [];
+  const baseRuntimes = runtimes.filter((runtime) => !PROFILE_ONLY_RUNTIMES.has(runtime.id));
 
   async function probe() {
     setProbing(true);
@@ -90,7 +92,7 @@ export default function RuntimesPage() {
                     <span className={`runtime-status ${profile.enabled ? 'is-ready' : ''}`}>{profile.enabled ? '已启用' : '已停用'}</span>
                   </div>
                   <p className="agent-profile-meta">
-                    {runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
+                    {PROFILE_ONLY_RUNTIMES.has(profile.adapterId) ? '按配置连接' : runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
                   </p>
                   <div className="agent-profile-actions">
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'agent-profile', profileId: profile.id })}>
@@ -112,7 +114,7 @@ export default function RuntimesPage() {
       ) : null}
 
       <div className="runtimes-grid reveal reveal-delay-1">
-        {runtimes.map((runtime) => {
+        {baseRuntimes.map((runtime) => {
           const canHire = Boolean(project) && runtime.available;
           return (
             <article key={runtime.id} className={`runtime-card ${runtime.available ? 'is-ready' : 'is-unavailable'}`}>
