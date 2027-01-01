@@ -113,6 +113,11 @@ export function openDatabase(dir: string): DB {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -406,6 +411,25 @@ export function openDatabase(dir: string): DB {
   if (!profileColumns.some((column) => column.name === 'config_json')) {
     db.exec("ALTER TABLE runtime_profiles ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'");
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS runtime_profile_versions (
+      profile_id TEXT NOT NULL REFERENCES runtime_profiles(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      adapter_id TEXT NOT NULL,
+      model TEXT,
+      settings_json TEXT NOT NULL DEFAULT '{}',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (profile_id, revision)
+    );
+  `);
+  // Existing profiles created before history existed get their current state
+  // as the first snapshot. Future updates append versions.
+  db.exec(`
+    INSERT OR IGNORE INTO runtime_profile_versions (profile_id, revision, name, adapter_id, model, settings_json, enabled, created_at)
+    SELECT id, revision, name, adapter_id, model, config_json, enabled, updated_at FROM runtime_profiles
+  `);
   const roleColumns = db.prepare('PRAGMA table_info(roles)').all() as any[];
   const needsRolePolicy = !roleColumns.some((column) => column.name === 'allowed_tools');
   if (needsRolePolicy) {

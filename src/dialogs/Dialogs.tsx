@@ -14,7 +14,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import type { AgentDetail, Bootstrap, Role, RuntimeId, RuntimeInfo, Task, TaskStatus } from '../../shared/types';
+import type { AgentDetail, Bootstrap, Role, RuntimeId, RuntimeInfo, RuntimeProfile, RuntimeProfileSettings, RuntimeProfileVersion, Task, TaskStatus } from '../../shared/types';
 import { BUILTIN_SPECIES_ORDER, EXTENDED_SPECIES_ORDER, SPECIES, isSpeciesId, type SpeciesId } from '../../shared/species';
 import {
   SANDBOX_OPTIONS,
@@ -422,6 +422,82 @@ function DeleteProjectDialog({ projectId }: { projectId: string }) {
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+function profileSettingsSummary(settings: RuntimeProfileSettings): string {
+  if (settings.command) {
+    const command = [settings.command, ...(settings.args || [])].join(' ');
+    return `可执行程序：${command}`;
+  }
+  if (settings.endpoint) {
+    return `接口：${settings.endpoint}${settings.apiKeyEnv ? ` · API Key 环境变量：${settings.apiKeyEnv}` : ''}`;
+  }
+  return '';
+}
+
+function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
+  const bootstrap = useBootstrap();
+  const queryClient = useQueryClient();
+  const { closeDialog, toast } = useUi();
+  const [versions, setVersions] = useState<RuntimeProfileVersion[] | null>(null);
+  const [error, setError] = useState('');
+  const [busyRevision, setBusyRevision] = useState<number | null>(null);
+  const profile = bootstrap.data?.runtimeProfiles.find((item) => item.id === profileId);
+
+  async function load() {
+    try {
+      setVersions(await api<RuntimeProfileVersion[]>('GET', `/api/runtime-profiles/${profileId}/versions`));
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  useEffect(() => { void load(); }, [profileId]);
+
+  async function rollback(revision: number) {
+    if (!window.confirm(`恢复到 v${revision}？这会生成一个新的版本，不会改写历史。`)) return;
+    setBusyRevision(revision);
+    try {
+      const restored = await api<RuntimeProfile>('POST', `/api/runtime-profiles/${profileId}/rollback`, { revision });
+      await queryClient.invalidateQueries();
+      await load();
+      toast(`已经将 v${revision} 的内容恢复为当前配置，并生成新版本 v${restored.revision}。`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyRevision(null);
+    }
+  }
+
+  return (
+    <Modal title={`${profile?.name || 'Agent 配置'} · 版本历史`} eyebrow="PROFILE HISTORY" description="每次创建、修改或启停都会留下快照。恢复旧版本会追加一个新版本，不会删除已有的历史。" onClose={closeDialog} width="md">
+      {error ? <FormError message={error} /> : null}
+      {!versions ? <p className="modal-loading">正在读取版本历史…</p> : (
+        <div className="profile-history-list">
+          {versions.map((version) => (
+            <article key={version.revision} className={`profile-history-item ${version.revision === profile?.revision ? 'is-current' : ''}`}>
+              <div className="profile-history-head">
+                <strong>v{version.revision}</strong>
+                {version.revision === profile?.revision ? <span>当前</span> : null}
+                <time dateTime={version.createdAt}>{new Date(version.createdAt).toLocaleString('zh-CN')}</time>
+              </div>
+              <p>{version.name} · {version.adapterId}{version.model ? ` · ${version.model}` : ''} · {version.enabled ? '已启用' : '已停用'}</p>
+              {profileSettingsSummary(version.settings) ? <p className="profile-history-settings">{profileSettingsSummary(version.settings)}</p> : null}
+              {version.revision === profile?.revision ? (
+                <span className="profile-history-current">已是当前版本</span>
+              ) : (
+                <button type="button" className="btn btn-quiet" disabled={busyRevision !== null} onClick={() => void rollback(version.revision)}>
+                  {busyRevision === version.revision ? <LoaderCircle size={14} className="spin" /> : null} 恢复到此版本
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+      <div className="modal-actions"><button type="button" className="btn btn-quiet" onClick={closeDialog}>关闭</button></div>
     </Modal>
   );
 }
@@ -1527,6 +1603,8 @@ export function DialogHost() {
       return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}-${dialog.profileId || 'no-profile'}-${dialog.invite ? 'invite' : 'hire'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} initialProfileId={dialog.profileId} invite={dialog.invite} />;
     case 'agent-profile':
       return <AgentProfileDialog key={`agent-profile-${dialog.profileId || 'new'}`} profileId={dialog.profileId} />;
+    case 'runtime-profile-history':
+      return <RuntimeProfileHistoryDialog key={`history-${dialog.profileId}`} profileId={dialog.profileId} />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':

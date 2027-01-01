@@ -263,6 +263,17 @@ export interface RuntimeProfile {
   agentCount: number;
 }
 
+export interface RuntimeProfileVersion {
+  profileId: string;
+  revision: number;
+  name: string;
+  adapterId: RuntimeId;
+  model: string | null;
+  settings: RuntimeProfileSettings;
+  enabled: boolean;
+  createdAt: string;
+}
+
 export interface Task {
   id: string;
   projectId: string;

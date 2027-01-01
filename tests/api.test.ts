@@ -1199,6 +1199,29 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
   assert.match(blocked.error, /已停用/);
   await api('PATCH', `/api/runtime-profiles/${profile.id}`, { enabled: true });
 
+  const versions = await api('GET', `/api/runtime-profiles/${profile.id}/versions`);
+  assert.deepEqual(versions.map((version: any) => version.revision), [4, 3, 2, 1], 'history returns newest first');
+  assert.deepEqual(versions.map((version: any) => version.enabled), [true, false, true, true]);
+  assert.equal(versions[0].name, 'DSH · 快速模型');
+  assert.equal(versions[3].name, 'DSH · 深读模型');
+  assert.equal(versions[3].model, 'deepseek-v4-pro');
+  assert.equal(versions[2].model, 'deepseek-flash');
+  await api('POST', `/api/runtime-profiles/${profile.id}/rollback`, { revision: 1.5 }, 400);
+  await api('POST', `/api/runtime-profiles/${profile.id}/rollback`, { revision: 99 }, 404);
+  await api('GET', '/api/runtime-profiles/missing/versions', undefined, 404);
+  await api('POST', '/api/runtime-profiles/missing/rollback', { revision: 1 }, 404);
+
+  const restored = await api('POST', `/api/runtime-profiles/${profile.id}/rollback`, { revision: 1 });
+  assert.equal(restored.revision, 5, 'rollback appends a new revision');
+  assert.equal(restored.name, 'DSH · 深读模型');
+  assert.equal(restored.model, 'deepseek-v4-pro');
+  assert.equal(restored.enabled, true);
+  const afterRollback = await api('GET', `/api/runtime-profiles/${profile.id}/versions`);
+  assert.deepEqual(afterRollback.map((version: any) => version.revision), [5, 4, 3, 2, 1]);
+  for (const previous of versions) {
+    assert.deepEqual(afterRollback.find((version: any) => version.revision === previous.revision), previous, `rollback must not rewrite v${previous.revision}`);
+  }
+
   const demoProfile = await api('POST', '/api/runtime-profiles', { name: '彩排专用', adapterId: 'demo' }, 201);
   assert.equal(demoProfile.model, null);
   const demoProbe = await api('POST', `/api/runtime-profiles/${demoProfile.id}/probe`, {});
@@ -1214,6 +1237,21 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
   }, 201);
   assert.equal(cliProfile.model, null);
   assert.deepEqual(cliProfile.settings, { command: 'C:/tools/echo.exe', args: ['--mode', 'echo'] });
+  await api('PATCH', `/api/runtime-profiles/${cliProfile.id}`, {
+    settings: { command: 'C:/tools/echo.exe', args: ['--mode', 'json'] },
+  });
+  const switchedAdapter = await api('PATCH', `/api/runtime-profiles/${cliProfile.id}`, {
+    adapterId: 'http-chat',
+    model: 'local-chat',
+    settings: { endpoint: 'http://127.0.0.1:9/v1/chat/completions' },
+  });
+  assert.equal(switchedAdapter.revision, 3);
+  assert.equal(switchedAdapter.adapterId, 'http-chat');
+  const restoredCli = await api('POST', `/api/runtime-profiles/${cliProfile.id}/rollback`, { revision: 1 });
+  assert.equal(restoredCli.revision, 4);
+  assert.equal(restoredCli.adapterId, 'cli-stdio');
+  assert.equal(restoredCli.model, null);
+  assert.deepEqual(restoredCli.settings, { command: 'C:/tools/echo.exe', args: ['--mode', 'echo'] }, 'rollback restores adapter-specific settings');
   const missingCli = await api('POST', `/api/runtime-profiles/${cliProfile.id}/probe`, {});
   assert.equal(missingCli.ok, false);
   const httpProfile = await api('POST', '/api/runtime-profiles', {

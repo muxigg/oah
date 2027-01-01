@@ -32,7 +32,7 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
-import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfiles, updateRuntimeProfile } from './runtimeProfiles';
+import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
 import {
@@ -261,6 +261,16 @@ app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
   res.json(runtime
     ? { ok: runtime.available, statusLabel: runtime.statusLabel, detail: runtime.detail }
     : { ok: false, statusLabel: '运行方式不可用', detail: '' });
+});
+
+app.get('/api/runtime-profiles/:id/versions', (req, res) => {
+  if (!getRuntimeProfile(db, req.params.id)) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  res.json(listRuntimeProfileVersions(db, req.params.id));
+});
+
+app.post('/api/runtime-profiles/:id/rollback', (req, res) => {
+  const body = parse(z.object({ revision: z.number().int().min(1) }), req.body ?? {});
+  res.json(restoreRuntimeProfileVersion(db, req.params.id, body.revision));
 });
 
 app.get('/api/diagnostics', async (_req, res) => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileSettings } from '../shared/types';
+import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileSettings, RuntimeProfileVersion } from '../shared/types';
 import { nowIso, type DB } from './db';
 import { HttpError } from './errors';
 import { runtimeMeta } from './runtimes';
@@ -26,6 +26,37 @@ function mapProfile(row: any): RuntimeProfile {
     updatedAt: row.updated_at,
     agentCount: Number(row.agent_count) || 0,
   };
+}
+
+function mapVersion(row: any): RuntimeProfileVersion {
+  let settings: RuntimeProfileSettings = {};
+  try {
+    const parsed = JSON.parse(row.settings_json || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) settings = parsed;
+  } catch { /* keep empty settings */ }
+  return {
+    profileId: row.profile_id,
+    revision: Number(row.revision),
+    name: row.name,
+    adapterId: row.adapter_id as RuntimeId,
+    model: row.model ?? null,
+    settings,
+    enabled: Boolean(row.enabled),
+    createdAt: row.created_at,
+  };
+}
+
+function snapshotProfile(db: DB, id: string): void {
+  // Snapshots are append-only. A collision means the revision bookkeeping is
+  // wrong, so fail the surrounding transaction instead of overwriting history.
+  db.prepare(
+    `INSERT INTO runtime_profile_versions (profile_id, revision, name, adapter_id, model, settings_json, enabled, created_at)
+     SELECT id, revision, name, adapter_id, model, config_json, enabled, updated_at FROM runtime_profiles WHERE id = ?`,
+  ).run(id);
+}
+
+export function listRuntimeProfileVersions(db: DB, profileId: string): RuntimeProfileVersion[] {
+  return (db.prepare('SELECT * FROM runtime_profile_versions WHERE profile_id = ? ORDER BY revision DESC').all(profileId) as any[]).map(mapVersion);
 }
 
 export function listRuntimeProfiles(db: DB): RuntimeProfile[] {
@@ -90,10 +121,18 @@ export function createRuntimeProfile(db: DB, input: RuntimeProfileInput): Runtim
   const settings = normalizeSettings(adapterId, input.settings);
   const id = randomUUID();
   const stamp = nowIso();
-  db.prepare(
-    `INSERT INTO runtime_profiles (id, name, adapter_id, model, config_json, enabled, revision, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-  ).run(id, name, adapterId, model, JSON.stringify(settings), input.enabled === false ? 0 : 1, stamp, stamp);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `INSERT INTO runtime_profiles (id, name, adapter_id, model, config_json, enabled, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    ).run(id, name, adapterId, model, JSON.stringify(settings), input.enabled === false ? 0 : 1, stamp, stamp);
+    snapshotProfile(db, id);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* already closed */ }
+    throw error;
+  }
   return getRuntimeProfile(db, id)!;
 }
 
@@ -118,12 +157,26 @@ export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeP
     // Keep the legacy display fields on assigned agents in sync. The source of
     // truth for their next run remains the profile.
     db.prepare('UPDATE agents SET runtime = ?, model = ? WHERE default_profile_id = ?').run(adapterId, model, id);
+    snapshotProfile(db, id);
     db.exec('COMMIT');
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch { /* already closed */ }
     throw error;
   }
   return getRuntimeProfile(db, id)!;
+}
+
+export function restoreRuntimeProfileVersion(db: DB, id: string, revision: number): RuntimeProfile {
+  const version = db.prepare('SELECT * FROM runtime_profile_versions WHERE profile_id = ? AND revision = ?').get(id, revision);
+  if (!version) throw new HttpError(404, '没有找到这份 Agent 配置的这个历史版本。');
+  const item = mapVersion(version);
+  return updateRuntimeProfile(db, id, {
+    name: item.name,
+    adapterId: item.adapterId,
+    model: item.model,
+    enabled: item.enabled,
+    settings: item.settings,
+  });
 }
 
 export function resolveAgentForRun(db: DB, agent: Agent): Agent {

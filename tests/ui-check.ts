@@ -405,7 +405,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await profileDialog.getByLabel('配置名称').fill('界面验收彩排配置');
     await profileDialog.getByLabel('运行方式').selectOption('demo');
     await profileDialog.getByRole('button', { name: '创建配置' }).click();
-    await waitFor('agent profile created from UI', async () => {
+    const createdProfile = await waitFor('agent profile created from UI', async () => {
       const profiles = await (await fetch(`${base}/api/runtime-profiles`)).json();
       return profiles.find((profile: any) => profile.name === '界面验收彩排配置' && profile.adapterId === 'demo');
     });
@@ -413,6 +413,30 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await profileCard.waitFor();
     await profileCard.getByRole('button', { name: '测试连接' }).click();
     await profileCard.locator('.agent-profile-probe.is-ok').waitFor();
+    for (const enabled of [false, true]) {
+      const response = await fetch(`${base}/api/runtime-profiles/${createdProfile.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      assert.equal(response.status, 200);
+    }
+    await page.reload();
+    await profileCard.waitFor();
+    await profileCard.getByRole('button', { name: '历史' }).click();
+    const historyDialog = page.getByRole('dialog');
+    await historyDialog.locator('.profile-history-head strong').filter({ hasText: /^v3$/ }).waitFor();
+    const disabledVersion = historyDialog.locator('.profile-history-item').nth(1);
+    assert.equal(await disabledVersion.locator('.profile-history-head strong').innerText(), 'v2');
+    page.once('dialog', (dialog) => { void dialog.accept(); });
+    await disabledVersion.getByRole('button', { name: '恢复到此版本' }).click();
+    const currentHistory = historyDialog.locator('.profile-history-item.is-current');
+    await currentHistory.locator('.profile-history-head strong').filter({ hasText: /^v4$/ }).waitFor();
+    assert.match(await currentHistory.innerText(), /已停用/);
+    const rolledBackProfile = (await (await fetch(`${base}/api/runtime-profiles`)).json()).find((profile: any) => profile.id === createdProfile.id);
+    assert.equal(rolledBackProfile.revision, 4);
+    assert.equal(rolledBackProfile.enabled, false);
+    await historyDialog.getByRole('button', { name: '关闭', exact: true }).click();
 
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);

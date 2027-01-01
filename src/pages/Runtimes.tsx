@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, History, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { RuntimeId, RuntimeInfo, RuntimeProfile } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
@@ -113,6 +113,9 @@ export default function RuntimesPage() {
                   <div className="agent-profile-actions">
                     <button type="button" className="btn btn-quiet" disabled={testingProfile === profile.id} onClick={() => void testProfile(profile)}>
                       {testingProfile === profile.id ? <LoaderCircle size={13} className="spin" /> : null} 测试连接
+                    </button>
+                    <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-history', profileId: profile.id })}>
+                      <History size={13} /> 历史
                     </button>
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'agent-profile', profileId: profile.id })}>
                       <Pencil size={13} /> 编辑
