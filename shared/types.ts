@@ -1,7 +1,7 @@
 import type { SpeciesId } from './species';
 import type { SandboxMode, ToolGroup } from './policy';
 
-export type RuntimeId = 'claude' | 'codex' | 'dsh' | 'demo';
+export type RuntimeId = string;
 export type TaskStatus = 'todo' | 'in_progress' | 'awaiting_review' | 'done' | 'blocked';
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type Priority = 'low' | 'normal' | 'high';

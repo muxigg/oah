@@ -18,6 +18,7 @@ import type {
   TaskDiffFile,
   TaskSummary,
 } from '../shared/types';
+import { migrateLegacyAgentsToRuntimeProfiles } from './runtimeProfileMigration';
 
 export type DB = DatabaseSync;
 
@@ -424,6 +425,7 @@ export function openDatabase(dir: string): DB {
       }
     }
   }
+  migrateLegacyAgentsToRuntimeProfiles(db);
   return db;
 }
 

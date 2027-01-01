@@ -17,7 +17,7 @@ import { dataDir, demoDelayMs } from './config';
 
 /* ----------------------------- capability probe ---------------------------- */
 
-interface RuntimeDescriptor {
+export interface RuntimeDescriptor {
   id: RuntimeId;
   label: string;
   description: string;
@@ -72,6 +72,30 @@ export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
   },
 ];
 
+const adapterProbes = new Map<string, (descriptor: RuntimeDescriptor) => Promise<RuntimeInfo> | RuntimeInfo>();
+const adapterStarts = new Map<string, (ctx: AgentRunContext) => AgentRunHandle>();
+
+export interface AgentAdapterRegistration {
+  descriptor: RuntimeDescriptor;
+  start: (ctx: AgentRunContext) => AgentRunHandle;
+  probe?: (descriptor: RuntimeDescriptor) => Promise<RuntimeInfo> | RuntimeInfo;
+}
+
+/**
+ * Register a new Agent protocol with the same normalized run context as the
+ * built-in runtimes. Its descriptor is exposed by /api/runtimes and its
+ * adapter id can be saved in an Agent profile without touching scheduler code.
+ */
+export function registerAgentAdapter(registration: AgentAdapterRegistration): void {
+  if (RUNTIME_DESCRIPTORS.some((descriptor) => descriptor.id === registration.descriptor.id)) {
+    throw new Error(`Agent 运行方式「${registration.descriptor.id}」已经注册。`);
+  }
+  RUNTIME_DESCRIPTORS.push(registration.descriptor);
+  adapterStarts.set(registration.descriptor.id, registration.start);
+  if (registration.probe) adapterProbes.set(registration.descriptor.id, registration.probe);
+  probeCache = null;
+}
+
 function dshCommand(): string {
   return process.env.OAH_DSH_COMMAND?.trim() || 'dsh';
 }
@@ -106,6 +130,11 @@ export async function probeRuntimes(force = false): Promise<RuntimeInfo[]> {
 
   const infos: RuntimeInfo[] = [];
   for (const descriptor of RUNTIME_DESCRIPTORS) {
+    const customProbe = adapterProbes.get(descriptor.id);
+    if (customProbe) {
+      infos.push({ ...descriptor, ...(await customProbe(descriptor)) });
+      continue;
+    }
     if (descriptor.id === 'demo') {
       infos.push({
         ...descriptor,
@@ -925,19 +954,15 @@ function startDemo(ctx: AgentRunContext): AgentRunHandle {
 /* --------------------------------- dispatch --------------------------------- */
 
 export function startAgentRun(ctx: AgentRunContext): AgentRunHandle {
-  switch (ctx.agent.runtime) {
-    case 'claude':
-      return startClaude(ctx, Boolean(ctx.resumeSessionId));
-    case 'codex':
-      return startCodex(ctx, Boolean(ctx.resumeSessionId));
-    case 'dsh':
-      return startDsh(ctx, Boolean(ctx.resumeSessionId));
-    case 'demo':
-      return startDemo(ctx);
-    default:
-      return {
-        cancel: () => {},
-        promise: Promise.resolve(makeFailure(`不认识的 Agent 运行方式：${String(ctx.agent.runtime)}`)),
-      };
-  }
+  const starter = adapterStarts.get(ctx.agent.runtime);
+  if (starter) return starter(ctx);
+  return {
+    cancel: () => {},
+    promise: Promise.resolve(makeFailure(`不认识的 Agent 运行方式：${String(ctx.agent.runtime)}`)),
+  };
 }
+
+adapterStarts.set('claude', (ctx) => startClaude(ctx, Boolean(ctx.resumeSessionId)));
+adapterStarts.set('codex', (ctx) => startCodex(ctx, Boolean(ctx.resumeSessionId)));
+adapterStarts.set('dsh', (ctx) => startDsh(ctx, Boolean(ctx.resumeSessionId)));
+adapterStarts.set('demo', (ctx) => startDemo(ctx));
