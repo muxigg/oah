@@ -237,12 +237,19 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
         existing?.credentials?.some((credential) => credential.kind === 'apiKey')
         && (adapterId !== 'http-chat' || (existing.settings.endpoint || '') !== endpoint.trim()),
       );
+      const existingEnvCount = (existing?.credentials ?? []).filter((credential) => credential.kind.startsWith('env:')).length;
+      const clearsSavedEnv = existingEnvCount > 0
+        && (adapterId !== 'cli-stdio' || (existing?.adapterId === 'cli-stdio' && (existing.settings.command || '') !== command.trim()));
       if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
       else await api('POST', '/api/runtime-profiles', payload);
       await queryClient.invalidateQueries();
       closeDialog();
       const message = profileId ? `Agent 配置「${payload.name}」已经更新，新的一轮工作会使用新设置。` : `Agent 配置「${payload.name}」已经创建。`;
-      toast(clearsSavedKey ? `${message} 旧的本机 API Key 已清除，请重新设置凭据。` : message);
+      const notices = [
+        clearsSavedKey ? '旧的本机 API Key 已清除，请重新设置凭据。' : '',
+        clearsSavedEnv ? '旧的本机环境变量已清除，请重新设置。' : '',
+      ].filter(Boolean);
+      toast(notices.length ? `${message} ${notices.join(' ')}` : message);
     });
   }
 
@@ -290,6 +297,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             <label className="field">
               <span className="field-label">参数 <em>选填，每行一个</em></span>
               <textarea className="field-textarea" value={argsText} onChange={(event) => setArgsText(event.target.value)} rows={3} placeholder="每行一个参数，不经过 shell 拼接" spellCheck={false} />
+              <span className="field-hint">需要向 CLI 注入 API Key 或其他环境变量时，请先保存配置，再点卡片上的「环境变量」。值会单独加密保存，不会进入版本历史或运行快照。</span>
             </label>
           </>
         ) : null}
@@ -466,12 +474,14 @@ function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
     if (!window.confirm(`恢复到 v${revision}？这会生成一个新的版本，不会改写历史。`)) return;
     setBusyRevision(revision);
     const hadStoredKey = Boolean(profile?.credentials?.some((credential) => credential.kind === 'apiKey'));
+    const hadStoredEnv = Boolean(profile?.credentials?.some((credential) => credential.kind.startsWith('env:')));
     try {
       const restored = await api<RuntimeProfile>('POST', `/api/runtime-profiles/${profileId}/rollback`, { revision });
       await queryClient.invalidateQueries();
       await load();
       const keyCleared = hadStoredKey && !restored.credentials.some((credential) => credential.kind === 'apiKey');
-      toast(`已经将 v${revision} 的内容恢复为当前配置，并生成新版本 v${restored.revision}。${keyCleared ? '接口地址已变化，旧的本机 API Key 已清除。' : ''}`);
+      const envCleared = hadStoredEnv && !restored.credentials.some((credential) => credential.kind.startsWith('env:'));
+      toast(`已经将 v${revision} 的内容恢复为当前配置，并生成新版本 v${restored.revision}。${keyCleared ? '接口地址已变化，旧的本机 API Key 已清除。' : ''}${envCleared ? 'CLI 程序已变化，旧的本机环境变量已清除。' : ''}`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -480,7 +490,7 @@ function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
   }
 
   return (
-    <Modal title={`${profile?.name || 'Agent 配置'} · 版本历史`} eyebrow="PROFILE HISTORY" description="每次创建、修改或启停都会留下快照。恢复旧版本会追加一个新版本，不会删除已有的历史。API Key 独立加密保存，不随历史查看或恢复。" onClose={closeDialog} width="md">
+    <Modal title={`${profile?.name || 'Agent 配置'} · 版本历史`} eyebrow="PROFILE HISTORY" description="每次创建、修改或启停都会留下快照。恢复旧版本会追加一个新版本，不会删除已有的历史。本机凭据（API Key、CLI 环境变量）独立加密保存，不随历史查看或恢复。" onClose={closeDialog} width="md">
       {error ? <FormError message={error} /> : null}
       {!versions ? <p className="modal-loading">正在读取版本历史…</p> : (
         <div className="profile-history-list">
@@ -515,7 +525,10 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
   const { closeDialog, toast } = useUi();
   const profile = bootstrap.data?.runtimeProfiles.find((item) => item.id === profileId);
   const saved = profile?.credentials?.find((credential) => credential.kind === 'apiKey');
+  const savedEnv = (profile?.credentials ?? []).filter((credential) => credential.kind.startsWith('env:'));
   const [apiKey, setApiKey] = useState('');
+  const [envName, setEnvName] = useState('');
+  const [envValue, setEnvValue] = useState('');
   const { pending, error, run } = useSubmit();
 
   async function handleSave(event: FormEvent) {
@@ -540,10 +553,116 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
     });
   }
 
+  async function handleSaveEnv(event: FormEvent) {
+    event.preventDefault();
+    if (!envName.trim() || !envValue.trim()) return;
+    await run(async () => {
+      const kind = `env:${envName.trim()}`;
+      await api('PUT', `/api/runtime-profiles/${profileId}/credentials/${encodeURIComponent(kind)}`, { value: envValue });
+      await queryClient.invalidateQueries();
+      setEnvName('');
+      setEnvValue('');
+      toast(`已为「${profile?.name || 'Agent 配置'}」加密保存环境变量 ${kind.slice(4)}，下一轮 CLI 启动时会注入。`);
+    });
+  }
+
+  async function handleDeleteEnv(kind: string) {
+    const name = kind.slice(4);
+    if (!window.confirm(`删除环境变量 ${name}？之后 CLI 启动时不会再注入这个变量。`)) return;
+    await run(async () => {
+      await api('DELETE', `/api/runtime-profiles/${profileId}/credentials/${encodeURIComponent(kind)}`);
+      await queryClient.invalidateQueries();
+      toast(`已删除「${profile?.name || 'Agent 配置'}」的环境变量 ${name}。`);
+    });
+  }
+
   if (!profile) {
     return (
-      <Modal title="本机 API Key" onClose={closeDialog} width="sm">
+      <Modal title="本机凭据" onClose={closeDialog} width="sm">
         <p className="modal-loading">正在打开凭据…</p>
+      </Modal>
+    );
+  }
+
+  if (profile.adapterId === 'cli-stdio') {
+    return (
+      <Modal
+        title={`${profile.name} · 环境变量`}
+        eyebrow="LOCAL ENVIRONMENT"
+        description="CLI 启动时会注入这里保存的变量，由系统安全存储加密保存。它们不会进入配置版本、运行快照或任务日志；OAH_ 前缀由林地保留。"
+        onClose={closeDialog}
+        width="sm"
+      >
+        <div className="form-stack">
+          {savedEnv.length > 0 ? (
+            <div className="credential-env-list">
+              {savedEnv.map((credential) => {
+                const name = credential.kind.slice(4);
+                return (
+                  <div key={credential.kind} className="credential-env-item">
+                    <div>
+                      <code>{name}</code>
+                      <small>更新于 {new Date(credential.updatedAt).toLocaleString('zh-CN')}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`删除环境变量 ${name}`}
+                      disabled={pending}
+                      onClick={() => void handleDeleteEnv(credential.kind)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="form-callout form-callout-quiet">
+              <ShieldCheck size={18} />
+              <p><strong>尚未保存本机环境变量</strong><br />CLI 仍会继承启动林地的环境，但只有这里保存的变量才会以加密形式随配置管理。</p>
+            </div>
+          )}
+          <form id="cli-env-credential-form" className="form-stack" onSubmit={handleSaveEnv}>
+            <label className="field">
+              <span className="field-label">变量名</span>
+              <input
+                className="field-input"
+                value={envName}
+                onChange={(event) => setEnvName(event.target.value)}
+                placeholder="例如：OPENAI_API_KEY"
+                required
+                pattern="[A-Za-z_][A-Za-z0-9_]*"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+              />
+              <span className="field-hint">仅限字母、数字、下划线，不能以数字开头；OAH_ 前缀由林地保留。</span>
+            </label>
+            <label className="field">
+              <span className="field-label">变量值</span>
+              <input
+                className="field-input"
+                type="password"
+                value={envValue}
+                onChange={(event) => setEnvValue(event.target.value)}
+                placeholder="输入变量值"
+                autoComplete="new-password"
+                spellCheck={false}
+                maxLength={8192}
+                required
+              />
+              <span className="field-hint">同名变量会替换旧值。更换可执行程序或运行方式时，旧的本机环境变量会自动清除。</span>
+            </label>
+            <FormError message={error} />
+          </form>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-quiet" onClick={closeDialog}>关闭</button>
+            <button type="submit" form="cli-env-credential-form" className="btn btn-primary" disabled={pending || !envName.trim() || !envValue.trim()}>
+              {pending ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />} 加密保存环境变量
+            </button>
+          </div>
+        </div>
       </Modal>
     );
   }
@@ -551,7 +670,7 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
   if (profile.adapterId !== 'http-chat') {
     return (
       <Modal title={`${profile.name} · 本机 API Key`} onClose={closeDialog} width="sm">
-        <FormError message="只有 HTTP Chat 配置支持保存本机 API Key。" />
+        <FormError message="这份配置不支持保存本机凭据。" />
         <div className="modal-actions"><button type="button" className="btn btn-quiet" onClick={closeDialog}>关闭</button></div>
       </Modal>
     );
@@ -561,7 +680,7 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
     <Modal
       title={`${profile.name} · 本机 API Key`}
       eyebrow="LOCAL CREDENTIAL"
-      description="API Key 使用 Windows DPAPI 以当前 Windows 用户范围加密保存。它不会进入配置版本历史、运行快照或任务日志，但不能抵御以同一用户身份运行的恶意程序。"
+      description="API Key 由系统安全存储加密（桌面版 Electron safeStorage，Web 版 Windows DPAPI）。它不会进入配置版本历史、运行快照或任务日志，但不能抵御以同一用户身份运行的恶意程序。"
       onClose={closeDialog}
       width="sm"
     >

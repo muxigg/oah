@@ -27,9 +27,36 @@ const UNPROTECT_SCRIPT = [
 
 const credentialCache = new Map<string, { ciphertext: string; value: string }>();
 const credentialErrors = new Map<string, string>();
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function cacheKey(profileId: string, kind: RuntimeCredentialKind): string {
   return `${profileId}\u0000${kind}`;
+}
+
+export function envCredentialKind(name: string): RuntimeCredentialKind {
+  const trimmed = name.trim();
+  if (!ENV_NAME_RE.test(trimmed)) throw new HttpError(400, '环境变量名只能使用字母、数字和下划线，且不能以数字开头。');
+  if (trimmed.startsWith('OAH_')) throw new HttpError(400, 'OAH_ 开头的环境变量由林地保留，不能保存。');
+  return `env:${trimmed}`;
+}
+
+export function isValidCredentialKind(kind: string): kind is RuntimeCredentialKind {
+  if (kind === 'apiKey') return true;
+  if (!kind.startsWith('env:')) return false;
+  const name = kind.slice(4);
+  return ENV_NAME_RE.test(name) && !name.startsWith('OAH_');
+}
+
+export function credentialKindForAdapter(adapterId: string, rawKind: string): RuntimeCredentialKind {
+  if (rawKind === 'apiKey') {
+    if (adapterId !== 'http-chat') throw new HttpError(400, '只有 HTTP Chat 配置支持保存本机 API Key。');
+    return 'apiKey';
+  }
+  if (rawKind.startsWith('env:')) {
+    if (adapterId !== 'cli-stdio') throw new HttpError(400, '只有 CLI 配置支持保存本机环境变量。');
+    return envCredentialKind(rawKind.slice(4));
+  }
+  throw new HttpError(400, '不支持的凭据类型。');
 }
 
 function powershellPath(): string {
@@ -39,7 +66,7 @@ function powershellPath(): string {
 
 function runDpapi(script: string, input: string, action: 'save' | 'read'): string {
   if (process.platform !== 'win32') {
-    throw new HttpError(501, '本机凭据存储需要使用 Windows DPAPI；当前系统只能使用 API Key 环境变量。');
+    throw new HttpError(501, '本机凭据存储需要使用 Windows DPAPI；当前系统只能使用未加密的环境变量回退。');
   }
   const result = spawnSync(
     powershellPath(),
@@ -56,21 +83,21 @@ function runDpapi(script: string, input: string, action: 'save' | 'read'): strin
     throw new HttpError(
       500,
       action === 'save'
-        ? `无法调用 Windows DPAPI 保存 API Key：${result.error.message}`
-        : `无法调用 Windows DPAPI 读取 API Key：${result.error.message}`,
+        ? `无法调用 Windows DPAPI 保存凭据：${result.error.message}`
+        : `无法调用 Windows DPAPI 读取凭据：${result.error.message}`,
     );
   }
   if (result.status !== 0) {
     throw new HttpError(
       action === 'save' ? 500 : 409,
       action === 'save'
-        ? 'Windows DPAPI 没有完成 API Key 加密，请检查系统安全组件后重试。'
-        : '已保存的 API Key 无法被当前 Windows 用户解密，请重新保存。',
+        ? 'Windows DPAPI 没有完成凭据加密，请检查系统安全组件后重试。'
+        : '已保存的凭据无法被当前 Windows 用户解密，请重新保存。',
     );
   }
   const output = String(result.stdout || '').trim();
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(output)) {
-    throw new HttpError(action === 'save' ? 500 : 409, action === 'save' ? 'Windows DPAPI 返回了无法识别的加密结果。' : '保存的 API Key 已损坏，请重新保存。');
+    throw new HttpError(action === 'save' ? 500 : 409, action === 'save' ? 'Windows DPAPI 返回了无法识别的加密结果。' : '保存的凭据已损坏，请重新保存。');
   }
   return output;
 }
@@ -85,19 +112,19 @@ export function unprotectCredential(ciphertext: string): string {
   try {
     return Buffer.from(decoded, 'base64').toString('utf8');
   } catch {
-    throw new HttpError(409, '已保存的 API Key 已损坏，请重新保存。');
+    throw new HttpError(409, '已保存的凭据已损坏，请重新保存。');
   }
 }
 
 export function listRuntimeProfileCredentials(db: DB, profileId: string): RuntimeProfileCredential[] {
   return (db.prepare('SELECT kind, created_at, updated_at FROM runtime_profile_credentials WHERE profile_id = ? ORDER BY kind').all(profileId) as any[])
-    .filter((row) => row.kind === 'apiKey')
+    .filter((row) => isValidCredentialKind(row.kind))
     .map((row) => ({ kind: row.kind, createdAt: row.created_at, updatedAt: row.updated_at }));
 }
 
 function normalizeCredentialValue(value: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, 'API Key 不能为空。');
-  if (value.length > 8192) throw new HttpError(400, 'API Key 不能超过 8192 个字符。');
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, '凭据值不能为空。');
+  if (value.length > 8192) throw new HttpError(400, '凭据值不能超过 8192 个字符。');
   return value.trim();
 }
 
@@ -138,7 +165,7 @@ export async function saveRuntimeCredential(db: DB, profileId: string, kind: Run
   try {
     ciphertext = await bridge.encrypt(plaintext);
   } catch (error) {
-    throw new HttpError(500, `Electron 安全存储未能加密 API Key：${error instanceof Error ? error.message : String(error)}`);
+    throw new HttpError(500, `Electron 安全存储未能加密凭据：${error instanceof Error ? error.message : String(error)}`);
   }
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(ciphertext)) {
     throw new HttpError(500, 'Electron 安全存储返回了无法识别的加密结果。');
@@ -164,7 +191,7 @@ export async function prepareRuntimeCredentials(
     ciphertext: string;
   }>;
   for (const row of rows) {
-    if (row.kind !== 'apiKey') continue;
+    if (!isValidCredentialKind(row.kind)) continue;
     const key = cacheKey(row.profile_id, row.kind as RuntimeCredentialKind);
     try {
       if (row.scheme === SAFE_STORAGE_SCHEME) {
@@ -183,7 +210,7 @@ export async function prepareRuntimeCredentials(
         credentialErrors.delete(key);
         continue;
       }
-      throw new Error('保存的 API Key 使用了无法识别的保护方式。');
+      throw new Error('保存的凭据使用了无法识别的保护方式。');
     } catch (error) {
       credentialCache.delete(key);
       credentialErrors.set(key, error instanceof Error ? error.message : String(error));
@@ -196,6 +223,27 @@ export function deleteRuntimeCredential(db: DB, profileId: string, kind: Runtime
   credentialCache.delete(key);
   credentialErrors.delete(key);
   return Number((db.prepare('DELETE FROM runtime_profile_credentials WHERE profile_id = ? AND kind = ?').run(profileId, kind) as any).changes) > 0;
+}
+
+export function deleteRuntimeEnvCredentials(db: DB, profileId: string): number {
+  const rows = db.prepare("SELECT kind FROM runtime_profile_credentials WHERE profile_id = ? AND kind LIKE 'env:%'").all(profileId) as Array<{ kind: string }>;
+  let removed = 0;
+  for (const row of rows) {
+    if (!isValidCredentialKind(row.kind)) continue;
+    if (deleteRuntimeCredential(db, profileId, row.kind)) removed += 1;
+  }
+  return removed;
+}
+
+export function getRuntimeProfileEnv(db: DB, profileId: string): Record<string, string> {
+  const rows = db.prepare("SELECT kind FROM runtime_profile_credentials WHERE profile_id = ? AND kind LIKE 'env:%' ORDER BY kind").all(profileId) as Array<{ kind: string }>;
+  const env: Record<string, string> = {};
+  for (const row of rows) {
+    if (!isValidCredentialKind(row.kind)) continue;
+    const value = getRuntimeCredential(db, profileId, row.kind);
+    if (value !== null) env[row.kind.slice(4)] = value;
+  }
+  return env;
 }
 
 export function getRuntimeCredential(db: DB, profileId: string, kind: RuntimeCredentialKind): string | null {
@@ -213,8 +261,8 @@ export function getRuntimeCredential(db: DB, profileId: string, kind: RuntimeCre
   }
   if (row.scheme === SAFE_STORAGE_SCHEME) {
     const error = credentialErrors.get(key);
-    if (error) throw new HttpError(409, `已保存的 API Key 无法读取：${error}`);
-    throw new HttpError(409, '这份 API Key 由 Electron 安全存储保护，但当前进程还没有解密它。请重新打开桌面应用。');
+    if (error) throw new HttpError(409, `已保存的凭据无法读取：${error}`);
+    throw new HttpError(409, '这份凭据由 Electron 安全存储保护，但当前进程还没有解密它。请重新打开桌面应用。');
   }
-  throw new HttpError(409, '保存的 API Key 使用了无法识别的保护方式，请重新保存。');
+  throw new HttpError(409, '保存的凭据使用了无法识别的保护方式，请重新保存。');
 }

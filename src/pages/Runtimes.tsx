@@ -97,6 +97,7 @@ export default function RuntimesPage() {
             {profiles.map((profile) => {
               const runtime = runtimes.find((item) => item.id === profile.adapterId);
               const savedApiKey = (profile.credentials ?? []).some((credential) => credential.kind === 'apiKey');
+              const savedEnvCount = (profile.credentials ?? []).filter((credential) => credential.kind.startsWith('env:')).length;
               return (
                 <article key={profile.id} className={`agent-profile-card ${profile.enabled ? 'is-enabled' : 'is-disabled'}`}>
                   <div className="agent-profile-top">
@@ -114,10 +115,15 @@ export default function RuntimesPage() {
                     <p className={`agent-profile-credential ${savedApiKey ? 'is-saved' : ''}`}>
                       <ShieldCheck size={12} />
                       {savedApiKey
-                        ? 'API Key 已用 Windows DPAPI 加密保存，优先于环境变量'
+                        ? 'API Key 已加密保存，优先于环境变量'
                         : profile.settings.apiKeyEnv
                           ? `API Key 来自环境变量 ${profile.settings.apiKeyEnv}`
                           : '未保存 API Key'}
+                    </p>
+                  ) : profile.adapterId === 'cli-stdio' ? (
+                    <p className={`agent-profile-credential ${savedEnvCount > 0 ? 'is-saved' : ''}`}>
+                      <ShieldCheck size={12} />
+                      {savedEnvCount > 0 ? `已加密保存 ${savedEnvCount} 个环境变量` : '未保存本机环境变量'}
                     </p>
                   ) : null}
                   {profileProbes[profile.id] ? <p className={`agent-profile-probe ${profileProbes[profile.id].ok ? 'is-ok' : 'is-fail'}`}>{profileProbes[profile.id].statusLabel}{profileProbes[profile.id].detail ? ` · ${profileProbes[profile.id].detail}` : ''}</p> : null}
@@ -125,9 +131,9 @@ export default function RuntimesPage() {
                     <button type="button" className="btn btn-quiet" disabled={testingProfile === profile.id} onClick={() => void testProfile(profile)}>
                       {testingProfile === profile.id ? <LoaderCircle size={13} className="spin" /> : null} 测试连接
                     </button>
-                    {profile.adapterId === 'http-chat' ? (
+                    {profile.adapterId === 'http-chat' || profile.adapterId === 'cli-stdio' ? (
                       <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-credential', profileId: profile.id })}>
-                        <KeyRound size={13} /> 凭据
+                        <KeyRound size={13} /> {profile.adapterId === 'cli-stdio' ? '环境变量' : '凭据'}
                       </button>
                     ) : null}
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-history', profileId: profile.id })}>

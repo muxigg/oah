@@ -222,7 +222,7 @@ export interface AgentRunContext {
   resumeSessionId: string | null;
   env: Record<string, string>;
   profileSettings?: RuntimeProfileSettings;
-  profileCredentials?: { apiKey?: string };
+  profileCredentials?: { apiKey?: string; env?: Record<string, string> };
   onEvent(kind: EventKind, title: string, text: string, metadata?: unknown): void;
   onSession(sessionId: string): void;
 }
@@ -237,7 +237,7 @@ function startCliStdio(ctx: AgentRunContext): AgentRunHandle {
     try {
       child = crossSpawn(settings.command!, settings.args || [], {
         cwd: ctx.cwd,
-        env: { ...process.env, ...ctx.env },
+        env: { ...process.env, ...(ctx.profileCredentials?.env || {}), ...ctx.env },
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });

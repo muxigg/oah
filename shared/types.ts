@@ -10,7 +10,7 @@ export interface RuntimeProfileSettings {
   apiKeyEnv?: string;
 }
 
-export type RuntimeCredentialKind = 'apiKey';
+export type RuntimeCredentialKind = 'apiKey' | `env:${string}`;
 
 export interface RuntimeProfileCredential {
   kind: RuntimeCredentialKind;

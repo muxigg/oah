@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -1426,4 +1427,52 @@ test('运行快照固定配置版本与实际模型，修改配置后旧账单�
   } finally {
     await new Promise<void>((resolve) => remote.close(() => resolve()));
   }
+});
+
+test('CLI 配置的加密环境变量会注入子进程，更换可执行程序后清除', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const secret = 'cli-stored-secret-7f3a';
+  const secretHash = createHash('sha256').update(secret).digest('hex');
+  const script = `const crypto=require('node:crypto');let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>process.stdout.write(crypto.createHash('sha256').update(process.env.WOODLAND_TEST_CLI_SECRET_7F3A||'').digest('hex')==='${secretHash}'?'env-ok':'env-missing'))`;
+  const profile = await api('POST', '/api/runtime-profiles', {
+    name: 'CLI 加密环境变量',
+    adapterId: 'cli-stdio',
+    settings: { command: process.execPath, args: ['-e', script] },
+  }, 201);
+  await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/apiKey`, { value: 'wrong-kind' }, 400);
+  await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/${encodeURIComponent('env:OAH_AGENT_BADGE')}`, { value: 'reserved' }, 400);
+  await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/${encodeURIComponent('env:1INVALID')}`, { value: 'invalid' }, 400);
+  const saved = await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/${encodeURIComponent('env:WOODLAND_TEST_CLI_SECRET_7F3A')}`, { value: secret });
+  assert.equal(saved.revision, 1, 'an environment variable does not change the configuration revision');
+  assert.deepEqual(saved.credentials.map((credential: any) => credential.kind), ['env:WOODLAND_TEST_CLI_SECRET_7F3A']);
+  assert.equal(JSON.stringify(saved).includes(secret), false, 'environment values are never returned by the profile API');
+
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: 'CLI 环境同事',
+    profileId: profile.id,
+  }, 201);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '验证加密环境变量注入',
+    assigneeAgentId: agent.id,
+  }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  const finished = await waitFor('CLI 环境变量任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal(finished.runs[0].summary, 'env-ok');
+  assert.equal(finished.runs[0].executionSnapshot.profile.effectiveModel, null);
+  assert.equal(finished.runs[0].executionSnapshot.permissions.adapterPolicy.includes('当前系统用户'), true);
+  assert.equal(JSON.stringify(finished).includes(secret), false, 'environment secrets stay out of prompts, snapshots and responses');
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+
+  const changed = await api('PATCH', `/api/runtime-profiles/${profile.id}`, {
+    settings: { command: 'C:/tools/other-cli.exe', args: [] },
+  });
+  assert.equal(changed.revision, 2);
+  assert.deepEqual(changed.credentials, [], 'changing the executable clears environment credentials');
 });

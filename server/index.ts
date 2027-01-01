@@ -32,7 +32,15 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
-import { deleteRuntimeCredential, getRuntimeCredential, prepareRuntimeCredentials, saveRuntimeCredential } from './credentialVault';
+import {
+  credentialKindForAdapter,
+  deleteRuntimeCredential,
+  getRuntimeCredential,
+  getRuntimeProfileEnv,
+  isValidCredentialKind,
+  prepareRuntimeCredentials,
+  saveRuntimeCredential,
+} from './credentialVault';
 import { connectDesktopCredentialBridge } from './desktopCredentialBridge';
 import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
@@ -204,7 +212,7 @@ const runtimeProfileSchema = z.object({
 });
 
 const runtimeCredentialSchema = z.object({
-  value: z.string().trim().min(1, '请输入 API Key').max(8192, 'API Key 不能超过 8192 个字符'),
+  value: z.string().trim().min(1, '请输入要保存的值').max(8192, '凭据值不能超过 8192 个字符'),
 });
 
 app.get('/api/runtime-profiles', (_req, res) => {
@@ -224,18 +232,17 @@ app.patch('/api/runtime-profiles/:id', (req, res) => {
 app.put('/api/runtime-profiles/:id/credentials/:kind', async (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
-  if (req.params.kind !== 'apiKey') throw new HttpError(400, '不支持的凭据类型。');
-  if (profile.adapterId !== 'http-chat') throw new HttpError(400, '只有 HTTP Chat 配置支持保存本机 API Key。');
+  const kind = credentialKindForAdapter(profile.adapterId, req.params.kind);
   const body = parse(runtimeCredentialSchema, req.body ?? {});
-  await saveRuntimeCredential(db, profile.id, 'apiKey', body.value);
+  await saveRuntimeCredential(db, profile.id, kind, body.value);
   res.json(getRuntimeProfile(db, profile.id));
 });
 
 app.delete('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
-  if (req.params.kind !== 'apiKey') throw new HttpError(400, '不支持的凭据类型。');
-  deleteRuntimeCredential(db, profile.id, 'apiKey');
+  if (!isValidCredentialKind(req.params.kind)) throw new HttpError(400, '不支持的凭据类型。');
+  deleteRuntimeCredential(db, profile.id, req.params.kind);
   res.json(getRuntimeProfile(db, profile.id));
 });
 
@@ -248,7 +255,19 @@ app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
       res.json({ ok: false, statusLabel: '缺少可执行程序', detail: '请先在配置里填写可执行程序路径。' });
       return;
     }
-    const result = spawnSync(command, ['--version'], { encoding: 'utf8', timeout: 6000, windowsHide: true });
+    let storedEnv: Record<string, string> = {};
+    try {
+      storedEnv = getRuntimeProfileEnv(db, profile.id);
+    } catch (error) {
+      res.json({ ok: false, statusLabel: '保存的环境变量无法读取', detail: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    const result = spawnSync(command, ['--version'], {
+      encoding: 'utf8',
+      timeout: 6000,
+      windowsHide: true,
+      env: { ...process.env, ...storedEnv },
+    });
     const detail = (result.error?.message || result.stderr || result.stdout || '').trim().split(/\r?\n/)[0].slice(0, 500);
     res.json(result.status === 0 && !result.error
       ? { ok: true, statusLabel: '可执行程序可用', detail }

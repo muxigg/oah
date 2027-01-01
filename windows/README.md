@@ -22,8 +22,9 @@
 - 任务与群聊运行时按同事绑定的 Agent 配置解析实际运行方式与模型；旧版直接填运行方式的同事继续兼容
 - 不可变运行快照：任务与群聊在启动时固定 Agent 配置 ID/版本、适配器、配置模型、实际模型、岗位权限和适配器实际权限；快照不复制配置 settings 或凭据，数据库触发器禁止改写
 - 运行快照用于会话续接与账单归属：配置版本、有效模型、岗位更新时间或适配器权限策略变化后不会续接旧会话；任务运行卡和群聊回复显示当时的配置与权限
-- 本机凭据：桌面版由 Electron 主进程使用 `safeStorage` 异步接口加解密，引擎只通过私有 `utilityProcess` 通道请求当前需要的 Key；Web 模式保留 Windows DPAPI 回退；旧的 DPAPI 密文会在桌面启动时迁移为 safeStorage
-- 凭据保护范围：`http-chat` 的 API Key 支持替换和清除；配置 API、版本历史和运行快照只保留配置信息与元数据，不返回密钥；运行和测试优先使用已保存的 Key，未保存时回退环境变量；修改接口地址或切换适配器会清除旧 Key
+- 本机凭据：桌面版由 Electron 主进程使用 `safeStorage` 异步接口加解密，引擎只通过私有 `utilityProcess` 通道请求当前需要的凭据；Web 模式保留 Windows DPAPI 回退；旧的 DPAPI 密文会在桌面启动时迁移为 safeStorage
+- 凭据保护范围：`http-chat` 的 API Key 和 `cli-stdio` 的环境变量都支持加密保存、替换和清除；配置 API、版本历史和运行快照只保留元数据，不返回密文或明文；运行和测试优先使用已保存的凭据，HTTP 未保存时回退环境变量；CLI 只注入已保存的环境变量，OAH_ 前缀由林地保留
+- 凭据绑定：修改 HTTP 接口地址或切换适配器会清除旧 API Key；更换 CLI 可执行程序或切换适配器会清除旧环境变量，避免把旧凭据交给新的程序或接口
 
 完整规划见 [桌面版设计稿](../docs/desktop/README.md)。
 
@@ -100,14 +101,14 @@ x-woodland-desktop-token: <本次启动令牌>
 - `release/win-unpacked/Woodland.exe`：窗口加载、`window.woodlandDesktop`、`/api/health`、`/api/bootstrap`、EventSource 鉴权均通过
 - `release/Woodland-Portable-0.1.0.exe`：实际解包启动后连接窗口，确认界面、API、临时数据目录正常，关闭窗口后进程退出
 - 打包版凭据迁移：Web 模式的旧 DPAPI 密文在桌面启动时迁移为 `safeStorage` 并成功调用本地 HTTP；替换 Key 后重启桌面程序仍能从主进程解密并完成鉴权调用
-- 原 Web 测试：`pnpm test` 62/62、`pnpm test:ui` 通过
+- CLI 环境变量：保存后注入真实子进程；更换可执行程序后旧变量被清除；界面支持新增、替换和删除
+- 原 Web 测试：`pnpm test` 63/63、`pnpm test:ui` 通过
 
 ## 尚未完成（下一批）
 
 当前是桌面壳第一里程碑，不是完整的设计稿交付：
 
 - 外部插件自动发现、ACP 协议、配置模板导入导出
-- CLI 适配器的加密环境变量
 - 托盘常驻、关闭确认、后台继续任务、自动更新
 - 首次启动向导、旧数据导入、依赖体检
 - 应用图标、代码签名、安装版（NSIS）、arm64

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileCredential, RuntimeProfileSettings, RuntimeProfileVersion } from '../shared/types';
-import { deleteRuntimeCredential, getRuntimeCredential, listRuntimeProfileCredentials } from './credentialVault';
+import {
+  deleteRuntimeCredential,
+  deleteRuntimeEnvCredentials,
+  getRuntimeCredential,
+  getRuntimeProfileEnv,
+  listRuntimeProfileCredentials,
+} from './credentialVault';
 import { nowIso, type DB } from './db';
 import { HttpError } from './errors';
 import { runtimeMeta } from './runtimes';
@@ -162,8 +168,11 @@ export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeP
     db.prepare('UPDATE agents SET runtime = ?, model = ? WHERE default_profile_id = ?').run(adapterId, model, id);
     // A stored key is only valid for the endpoint it was entered for. Changing
     // the adapter or endpoint must not silently forward that key elsewhere.
-    if (existing.adapterId === 'http-chat' && (adapterId !== 'http-chat' || (settings.endpoint || '') !== (existing.settings.endpoint || ''))) {
+    if (adapterId !== 'http-chat' || (existing.adapterId === 'http-chat' && (settings.endpoint || '') !== (existing.settings.endpoint || ''))) {
       deleteRuntimeCredential(db, id, 'apiKey');
+    }
+    if (adapterId !== 'cli-stdio' || (existing.adapterId === 'cli-stdio' && (settings.command || '') !== (existing.settings.command || ''))) {
+      deleteRuntimeEnvCredentials(db, id);
     }
     snapshotProfile(db, id);
     db.exec('COMMIT');
@@ -190,7 +199,7 @@ export function restoreRuntimeProfileVersion(db: DB, id: string, revision: numbe
 export interface ResolvedAgentForRun {
   agent: Agent;
   profile: RuntimeProfile | null;
-  credentials: { apiKey?: string };
+  credentials: { apiKey?: string; env?: Record<string, string> };
 }
 
 export function resolveAgentForRunSnapshot(db: DB, agent: Agent): ResolvedAgentForRun {
@@ -199,10 +208,13 @@ export function resolveAgentForRunSnapshot(db: DB, agent: Agent): ResolvedAgentF
   if (!profile) throw new HttpError(409, '这位同事使用的 Agent 配置已经不存在了，请重新选择配置。');
   if (!profile.enabled) throw new HttpError(409, `Agent 配置「${profile.name}」已停用，请先启用或换一个配置。`);
   if (!runtimeMeta(profile.adapterId)) throw new HttpError(409, `Agent 配置「${profile.name}」的运行方式不可用。`);
-  const credentials: { apiKey?: string } = {};
+  const credentials: { apiKey?: string; env?: Record<string, string> } = {};
   if (profile.adapterId === 'http-chat') {
     const apiKey = getRuntimeCredential(db, profile.id, 'apiKey');
     if (apiKey) credentials.apiKey = apiKey;
+  } else if (profile.adapterId === 'cli-stdio') {
+    const env = getRuntimeProfileEnv(db, profile.id);
+    if (Object.keys(env).length > 0) credentials.env = env;
   }
   return {
     agent: { ...agent, runtime: profile.adapterId, model: profile.model, profileSettings: profile.settings },

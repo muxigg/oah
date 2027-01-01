@@ -466,7 +466,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await credentialDialog.getByRole('button', { name: '加密保存' }).click();
     await credentialDialog.waitFor({ state: 'detached' });
     await secretCard.locator('.agent-profile-credential.is-saved').waitFor();
-    assert.match(await secretCard.locator('.agent-profile-credential.is-saved').innerText(), /Windows DPAPI/);
+    assert.match(await secretCard.locator('.agent-profile-credential.is-saved').innerText(), /已加密保存/);
     const profilesWithSecret = await (await fetch(`${base}/api/runtime-profiles`)).json();
     const savedSecretProfile = profilesWithSecret.find((profile: any) => profile.id === secretProfile.id);
     assert.equal(savedSecretProfile.credentials[0]?.kind, 'apiKey');
@@ -478,6 +478,45 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await secretCard.locator('.agent-profile-credential').filter({ hasText: '未保存 API Key' }).waitFor();
     const profilesWithoutSecret = await (await fetch(`${base}/api/runtime-profiles`)).json();
     assert.deepEqual(profilesWithoutSecret.find((profile: any) => profile.id === secretProfile.id).credentials, []);
+
+    log('CLI credentials: save and remove an encrypted environment variable');
+    const cliProfileResponse = await fetch(`${base}/api/runtime-profiles`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: '界面验收环境配置',
+        adapterId: 'cli-stdio',
+        settings: { command: process.execPath, args: ['--version'] },
+      }),
+    });
+    assert.equal(cliProfileResponse.status, 201);
+    const cliProfile = await cliProfileResponse.json();
+    await page.reload();
+    const cliCard = page.locator('.agent-profile-card').filter({ hasText: '界面验收环境配置' });
+    await cliCard.waitFor();
+    assert.match(await cliCard.locator('.agent-profile-credential').innerText(), /未保存本机环境变量/);
+    await cliCard.getByRole('button', { name: '环境变量' }).click();
+    const envDialog = page.getByRole('dialog');
+    await envDialog.getByLabel('变量名').fill('UI_TEST_CLI_SECRET');
+    await envDialog.getByLabel('变量值').fill('ui-cli-secret-value');
+    await envDialog.getByRole('button', { name: '加密保存环境变量' }).click();
+    await envDialog.locator('.credential-env-item').filter({ hasText: 'UI_TEST_CLI_SECRET' }).waitFor();
+    const profilesWithEnv = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    const savedCliProfile = profilesWithEnv.find((profile: any) => profile.id === cliProfile.id);
+    assert.equal(savedCliProfile.credentials[0]?.kind, 'env:UI_TEST_CLI_SECRET');
+    assert.equal(JSON.stringify(savedCliProfile).includes('ui-cli-secret-value'), false);
+    await envDialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await cliCard.locator('.agent-profile-credential.is-saved').waitFor();
+    assert.match(await cliCard.locator('.agent-profile-credential.is-saved').innerText(), /已加密保存 1 个环境变量/);
+    await cliCard.getByRole('button', { name: '环境变量' }).click();
+    const envDialogAgain = page.getByRole('dialog');
+    page.once('dialog', (dialog) => { void dialog.accept(); });
+    await envDialogAgain.getByRole('button', { name: '删除环境变量 UI_TEST_CLI_SECRET' }).click();
+    await envDialogAgain.locator('.credential-env-item').waitFor({ state: 'detached' });
+    await envDialogAgain.getByRole('button', { name: '关闭', exact: true }).click();
+    await cliCard.locator('.agent-profile-credential').filter({ hasText: '未保存本机环境变量' }).waitFor();
+    const profilesWithoutEnv = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    assert.deepEqual(profilesWithoutEnv.find((profile: any) => profile.id === cliProfile.id).credentials, []);
 
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);

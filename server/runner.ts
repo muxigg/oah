@@ -369,7 +369,7 @@ export class RunManager {
     project: Project,
     run: Run,
     resumeSessionId: string | null,
-    profileCredentials: { apiKey?: string },
+    profileCredentials: { apiKey?: string; env?: Record<string, string> },
   ): Promise<void> {
     const startStamp = nowIso();
     active.startedAtMs = Date.now();

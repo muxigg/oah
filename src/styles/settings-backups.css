@@ -1094,6 +1094,48 @@
   color: var(--moss);
 }
 
+.credential-env-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 230px;
+  overflow: auto;
+}
+
+.credential-env-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 253, 247, 0.55);
+}
+
+.credential-env-item > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.credential-env-item code {
+  color: var(--ink);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.credential-env-item small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.credential-env-item .icon-button {
+  flex: 0 0 auto;
+  color: var(--rust);
+}
+
 .agent-profile-probe {
   margin: 0;
   font-size: 10px;
