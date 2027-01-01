@@ -1148,3 +1148,79 @@ test('可以删除栖息地：运行或待验收时拦截，确认后清理应�
   await api('GET', `/api/projects/${project.id}`, undefined, 404);
   await api('GET', `/api/tasks/${task.id}`, undefined, 404);
 });
+
+test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑定配置', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const initial = await api('GET', '/api/runtime-profiles');
+  assert.deepEqual(initial, []);
+
+  const profile = await api('POST', '/api/runtime-profiles', {
+    name: 'DSH · 深读模型',
+    adapterId: 'dsh',
+    model: 'deepseek-v4-pro',
+  }, 201);
+  assert.equal(profile.adapterId, 'dsh');
+  assert.equal(profile.model, 'deepseek-v4-pro');
+  assert.equal(profile.revision, 1);
+  assert.equal(profile.agentCount, 0);
+  const invalid = await api('POST', '/api/runtime-profiles', { name: '不存在', adapterId: 'unknown' }, 400);
+  assert.match(invalid.error, /没有找到运行方式/);
+
+  const bound = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: '深读同事',
+    profileId: profile.id,
+  }, 201);
+  assert.equal(bound.runtime, 'dsh');
+  assert.equal(bound.model, 'deepseek-v4-pro');
+  assert.equal(bound.defaultProfileId, profile.id);
+  let listed = await api('GET', '/api/runtime-profiles');
+  assert.equal(listed.find((item: any) => item.id === profile.id).agentCount, 1);
+
+  const updated = await api('PATCH', `/api/runtime-profiles/${profile.id}`, {
+    name: 'DSH · 快速模型',
+    adapterId: 'dsh',
+    model: 'deepseek-flash',
+  });
+  assert.equal(updated.revision, 2);
+  assert.equal(updated.model, 'deepseek-flash');
+  const refreshedAgent = await api('GET', `/api/agents/${bound.id}`);
+  assert.equal(refreshedAgent.agent.model, 'deepseek-flash', 'assigned agents follow profile edits');
+
+  await api('PATCH', `/api/runtime-profiles/${profile.id}`, { enabled: false });
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '等待绑定配置启用',
+    assigneeAgentId: bound.id,
+  }, 201);
+  const blocked = await api('POST', `/api/tasks/${task.id}/start`, {}, 409);
+  assert.match(blocked.error, /已停用/);
+  await api('PATCH', `/api/runtime-profiles/${profile.id}`, { enabled: true });
+
+  const demoProfile = await api('POST', '/api/runtime-profiles', { name: '彩排专用', adapterId: 'demo' }, 201);
+  assert.equal(demoProfile.model, null);
+  const demoAgent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: '彩排配置同事',
+    profileId: demoProfile.id,
+  }, 201);
+  assert.equal(demoAgent.runtime, 'demo');
+  assert.equal(demoAgent.defaultProfileId, demoProfile.id);
+  const demoTask = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '验证绑定配置实际运行',
+    assigneeAgentId: demoAgent.id,
+  }, 201);
+  await api('POST', `/api/tasks/${demoTask.id}/start`, {}, 202);
+  await waitFor('绑定 Agent 配置的彩排任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${demoTask.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  await api('POST', `/api/tasks/${demoTask.id}/approve`, {});
+  const reassigned = await api('PATCH', `/api/agents/${bound.id}`, { profileId: null, runtime: 'demo' });
+  assert.equal(reassigned.defaultProfileId, null);
+  assert.equal(reassigned.runtime, 'demo');
+  listed = await api('GET', '/api/runtime-profiles');
+  assert.equal(listed.find((item: any) => item.id === profile.id).agentCount, 0);
+});

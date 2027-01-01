@@ -44,7 +44,7 @@ const PAGE_ITEMS: Array<{ label: string; sub: string; to: string }> = [
   { label: '任务板', sub: '安排与验收', to: '/tasks' },
   { label: '归档架', sub: '收好的旧任务', to: '/archive' },
   { label: '用量账本', sub: '轮次、Token 与预算', to: '/usage' },
-  { label: '运行方式', sub: '工具与连接', to: '/runtimes' },
+  { label: 'Agent 配置', sub: '模型与运行方式', to: '/runtimes' },
   { label: '备份与恢复', sub: '数据与快照', to: '/backups' },
   { label: '项目设置', sub: '测试与命令、工作树清理', to: '/settings' },
   { label: '系统诊断', sub: '环境与检查', to: '/diagnostics' },

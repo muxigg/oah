@@ -117,7 +117,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
 
     await page.goto(base, { waitUntil: 'networkidle' });
     assert.equal(await page.locator('.sidebar-nav .nav-item').count(), 2);
-    assert.deepEqual(await page.locator('.sidebar-nav .nav-label').allInnerTexts(), ['成员', '运行']);
+    assert.deepEqual(await page.locator('.sidebar-nav .nav-label').allInnerTexts(), ['成员', 'Agent 配置']);
     assert.equal(await page.locator('.sidebar-groups .sidebar-section-label').innerText(), '栖息地');
     assert.match(await page.locator('.sidebar-groups').innerText(), /还没有栖息地/);
     assert.equal(await page.locator('.sidebar-search-trigger').count(), 0);
@@ -396,6 +396,20 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     } else {
       await page.locator('.runtime-card.is-unavailable', { hasText: 'Claude Code' }).waitFor();
     }
+
+    log('Agent profiles: create a reusable configuration from the runtime page');
+    await page.goto(`${base}/runtimes`);
+    await page.locator('.agent-profiles-section').waitFor();
+    await page.getByRole('button', { name: '新增配置' }).click();
+    const profileDialog = page.getByRole('dialog');
+    await profileDialog.getByLabel('配置名称').fill('界面验收彩排配置');
+    await profileDialog.getByLabel('运行方式').selectOption('demo');
+    await profileDialog.getByRole('button', { name: '创建配置' }).click();
+    await waitFor('agent profile created from UI', async () => {
+      const profiles = await (await fetch(`${base}/api/runtime-profiles`)).json();
+      return profiles.find((profile: any) => profile.name === '界面验收彩排配置' && profile.adapterId === 'demo');
+    });
+    await page.locator('.agent-profile-card').filter({ hasText: '界面验收彩排配置' }).waitFor();
 
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);

@@ -100,6 +100,17 @@ export function openDatabase(dir: string): DB {
       UNIQUE(project_id, code)
     );
 
+    CREATE TABLE IF NOT EXISTS runtime_profiles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      adapter_id TEXT NOT NULL,
+      model TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -386,6 +397,9 @@ export function openDatabase(dir: string): DB {
   if (!agentColumns.some((column) => column.name === 'retired_at')) {
     db.exec('ALTER TABLE agents ADD COLUMN retired_at TEXT');
   }
+  if (!agentColumns.some((column) => column.name === 'default_profile_id')) {
+    db.exec('ALTER TABLE agents ADD COLUMN default_profile_id TEXT');
+  }
   const roleColumns = db.prepare('PRAGMA table_info(roles)').all() as any[];
   const needsRolePolicy = !roleColumns.some((column) => column.name === 'allowed_tools');
   if (needsRolePolicy) {
@@ -470,6 +484,7 @@ export function mapAgent(r: any): Agent {
     name: r.name,
     runtime: r.runtime as RuntimeId,
     model: r.model ?? null,
+    defaultProfileId: r.default_profile_id ?? null,
     createdAt: r.created_at,
     retiredAt: r.retired_at ?? null,
   };

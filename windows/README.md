@@ -13,6 +13,8 @@
 - 数据写入用户目录，不写入安装目录
 - 单实例运行、窗口关闭后停止内置引擎、引擎异常退出提示
 - 生成 Windows x64 单文件便携版：`release/Woodland-Portable-0.1.0.exe`
+- Agent 配置：可新增、编辑、启停可复用的运行配置（运行方式、模型、名称、版本号）；可绑定到同事，也可从配置直接招募
+- 任务与群聊运行时按同事绑定的 Agent 配置解析实际运行方式与模型；旧版直接填运行方式的同事继续兼容
 
 完整规划见 [桌面版设计稿](../docs/desktop/README.md)。
 
@@ -88,13 +90,14 @@ x-woodland-desktop-token: <本次启动令牌>
 - 单独从 `windows/engine` 启动打包后的服务：无令牌 401、正确令牌 200，静态页面可加载
 - `release/win-unpacked/Woodland.exe`：窗口加载、`window.woodlandDesktop`、`/api/health`、`/api/bootstrap`、EventSource 鉴权均通过
 - `release/Woodland-Portable-0.1.0.exe`：实际解包启动后连接窗口，确认界面、API、临时数据目录正常，关闭窗口后进程退出
-- 原 Web 测试：`pnpm test` 50/50、`pnpm test:ui` 通过
+- 原 Web 测试：`pnpm test` 51/51、`pnpm test:ui` 通过
 
 ## 尚未完成（下一批）
 
 当前是桌面壳第一里程碑，不是完整的设计稿交付：
 
-- `runtime_profiles`、`AgentDriver` 注册表、配置版本化、本地凭据存储
+- 插件式外部 `AgentDriver` 注册表与通用协议（当前配置可选内置运行方式：dsh / claude / codex / demo）
+- 配置版本历史与不可变运行快照、本地凭据存储与模板导入导出
 - 托盘常驻、关闭确认、后台继续任务、自动更新
 - 首次启动向导、旧数据导入、依赖体检
 - 应用图标、代码签名、安装版（NSIS）、arm64

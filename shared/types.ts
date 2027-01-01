@@ -237,8 +237,21 @@ export interface Agent {
   name: string;
   runtime: RuntimeId;
   model: string | null;
+  defaultProfileId: string | null;
   createdAt: string;
   retiredAt: string | null;
+}
+
+export interface RuntimeProfile {
+  id: string;
+  name: string;
+  adapterId: RuntimeId;
+  model: string | null;
+  enabled: boolean;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  agentCount: number;
 }
 
 export interface Task {
@@ -573,5 +586,6 @@ export interface Bootstrap {
   projects: ProjectSummary[];
   roles: Role[];
   runtimes: RuntimeInfo[];
+  runtimeProfiles: RuntimeProfile[];
   app: { version: string; dataDir: string; port: number };
 }

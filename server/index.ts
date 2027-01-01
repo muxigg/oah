@@ -31,6 +31,7 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
+import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfiles, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
 import {
@@ -189,6 +190,34 @@ app.get('/api/runtimes', async (req, res) => {
   res.json(await probeRuntimes(req.query.refresh === '1'));
 });
 
+const runtimeProfileSchema = z.object({
+  name: z.string().trim().min(1, '请给 Agent 配置起个名字。').max(40, '配置名字不要超过 40 个字'),
+  adapterId: z.string().min(1, '请选择运行方式'),
+  model: z.string().trim().max(100).nullable().optional(),
+  enabled: z.boolean().optional(),
+});
+
+app.get('/api/runtime-profiles', (_req, res) => {
+  res.json(listRuntimeProfiles(db));
+});
+
+app.post('/api/runtime-profiles', (req, res) => {
+  const body = parse(runtimeProfileSchema, req.body);
+  res.status(201).json(createRuntimeProfile(db, body));
+});
+
+app.patch('/api/runtime-profiles/:id', (req, res) => {
+  const body = parse(runtimeProfileSchema.partial(), req.body);
+  res.json(updateRuntimeProfile(db, req.params.id, body));
+});
+
+app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
+  const profile = getRuntimeProfile(db, req.params.id);
+  if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  const runtimes = await probeRuntimes(true);
+  res.json(runtimes.find((runtime) => runtime.id === profile.adapterId) || null);
+});
+
 app.get('/api/diagnostics', async (_req, res) => {
   res.json(await getDiagnostics(db, dir));
 });
@@ -198,6 +227,7 @@ app.get('/api/bootstrap', async (_req, res) => {
     projects: listProjects(db),
     roles: listRoles(db),
     runtimes: await probeRuntimes(),
+    runtimeProfiles: listRuntimeProfiles(db),
     app: { version: APP_VERSION, dataDir: dir, port: listenPort },
   });
 });
@@ -961,14 +991,16 @@ const runtimeEnum = z.enum(['claude', 'codex', 'dsh', 'demo']);
 const agentCreateSchema = z.object({
   roleId: z.string().min(1),
   name: z.string().trim().min(1, '请给这位同事起个名字').max(24, '名字不要超过 24 个字'),
-  runtime: runtimeEnum,
+  runtime: runtimeEnum.optional(),
   model: z.string().trim().max(100).optional().nullable(),
+  profileId: z.string().trim().min(1).nullable().optional(),
 });
 const agentUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(24).optional(),
     runtime: runtimeEnum.optional(),
     model: z.string().trim().max(100).optional().nullable(),
+    profileId: z.string().trim().min(1).nullable().optional(),
   })
   .partial();
 
@@ -977,16 +1009,23 @@ app.post('/api/projects/:id/agents', (req, res) => {
   const body = parse(agentCreateSchema, req.body);
   const role = getRole(db, body.roleId);
   if (!role) throw new HttpError(400, '请先从岗位图鉴里选一位同事。');
-  if (!runtimeMeta(body.runtime)) throw new HttpError(400, '不认识这种工作方式。');
+  const profile = body.profileId ? getRuntimeProfile(db, body.profileId) : null;
+  if (body.profileId && (!profile || !profile.enabled)) {
+    throw new HttpError(400, profile ? '这份 Agent 配置已经停用。' : '没有找到这份 Agent 配置。');
+  }
+  const runtime = profile?.adapterId ?? body.runtime;
+  const model = profile ? profile.model : body.model?.trim() || null;
+  if (!runtime || !runtimeMeta(runtime)) throw new HttpError(400, '请选择一种工作方式或 Agent 配置。');
   const id = randomUUID();
   const stamp = nowIso();
-  db.prepare('INSERT INTO agents (id, project_id, role_id, name, runtime, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO agents (id, project_id, role_id, name, runtime, model, default_profile_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
     id,
     project.id,
     role.id,
     body.name,
-    body.runtime,
-    body.model?.trim() || null,
+    runtime,
+    model,
+    profile?.id ?? null,
     stamp,
   );
   addActivity(db, project.id, 'join', `${SPECIES[role.species].callName} · ${body.name} 加入了林地，成为${role.title}。`, {
@@ -1026,14 +1065,26 @@ app.get('/api/agents/:id', (req, res) => {
 app.patch('/api/agents/:id', (req, res) => {
   const agent = requireAgent(req.params.id);
   const body = parse(agentUpdateSchema, req.body);
-  if (body.runtime && body.runtime !== agent.runtime) {
+  let nextProfileId = agent.defaultProfileId;
+  let nextRuntime = body.runtime ?? agent.runtime;
+  let nextModel = body.model === undefined ? agent.model : body.model?.trim() || null;
+  if (body.profileId !== undefined) {
+    nextProfileId = body.profileId;
+    if (body.profileId) {
+      const profile = getRuntimeProfile(db, body.profileId);
+      if (!profile) throw new HttpError(400, '没有找到这份 Agent 配置。');
+      if (!profile.enabled) throw new HttpError(400, '这份 Agent 配置已经停用。');
+      nextProfileId = profile.id;
+      nextRuntime = profile.adapterId;
+      nextModel = profile.model;
+    }
+  }
+  if (nextRuntime !== agent.runtime) {
     const active = db.prepare("SELECT id FROM runs WHERE agent_id = ? AND status IN ('queued','running') LIMIT 1").get(agent.id);
     if (active) throw new HttpError(409, '这位同事还在工作，等它忙完再更换运行方式。');
   }
   const name = body.name ?? agent.name;
-  const runtime = body.runtime ?? agent.runtime;
-  const model = body.model === undefined ? agent.model : body.model?.trim() || null;
-  db.prepare('UPDATE agents SET name = ?, runtime = ?, model = ? WHERE id = ?').run(name, runtime, model, agent.id);
+  db.prepare('UPDATE agents SET name = ?, runtime = ?, model = ?, default_profile_id = ? WHERE id = ?').run(name, nextRuntime, nextModel, nextProfileId, agent.id);
   broadcast('agent.updated', { agentId: agent.id, projectId: agent.projectId });
   res.json(getAgent(db, agent.id));
 });

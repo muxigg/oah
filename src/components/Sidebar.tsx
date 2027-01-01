@@ -14,7 +14,7 @@ const UTILITY_NAV = [
 
 const GLOBAL_NAV = [
   { to: '/roles', label: '成员', hint: '角色与岗位', icon: BookOpen },
-  { to: '/runtimes', label: '运行', hint: '工具与连接', icon: Plug },
+  { to: '/runtimes', label: 'Agent 配置', hint: '模型与运行方式', icon: Plug },
 ];
 
 function SidebarFern() {

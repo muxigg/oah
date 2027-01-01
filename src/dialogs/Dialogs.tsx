@@ -188,6 +188,99 @@ function AddProjectDialog() {
   );
 }
 
+function AgentProfileDialog({ profileId }: { profileId?: string }) {
+  const bootstrap = useBootstrap();
+  const queryClient = useQueryClient();
+  const { closeDialog, toast } = useUi();
+  const existing = bootstrap.data?.runtimeProfiles.find((item) => item.id === profileId);
+  const [initialized, setInitialized] = useState(!profileId);
+  const [name, setName] = useState('');
+  const [adapterId, setAdapterId] = useState<RuntimeId>('dsh');
+  const [model, setModel] = useState('');
+  const [enabled, setEnabled] = useState(true);
+  const { pending, error, run } = useSubmit();
+  const runtimes = bootstrap.data?.runtimes ?? [];
+  const adapter = runtimes.find((item) => item.id === adapterId);
+
+  useEffect(() => {
+    if (!existing || initialized) return;
+    setName(existing.name);
+    setAdapterId(existing.adapterId);
+    setModel(existing.model || '');
+    setEnabled(existing.enabled);
+    setInitialized(true);
+  }, [existing, initialized]);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await run(async () => {
+      const payload = {
+        name: name.trim(),
+        adapterId,
+        model: adapter?.supportsModel ? model.trim() || null : null,
+        enabled,
+      };
+      if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
+      else await api('POST', '/api/runtime-profiles', payload);
+      await queryClient.invalidateQueries();
+      closeDialog();
+      toast(profileId ? `Agent 配置「${payload.name}」已经更新，新的一轮工作会使用新设置。` : `Agent 配置「${payload.name}」已经创建。`);
+    });
+  }
+
+  if (profileId && !existing) {
+    return (
+      <Modal title="编辑 Agent 配置" onClose={closeDialog} width="md">
+        <p className="modal-loading">正在打开配置…</p>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title={profileId ? '编辑 Agent 配置' : '新增 Agent 配置'}
+      eyebrow="AGENT PROFILE"
+      description="配置是给同事复用的：换个模型、起个名字，不需要改源代码。"
+      onClose={closeDialog}
+      width="md"
+    >
+      <form className="form-stack" onSubmit={handleSubmit}>
+        <label className="field">
+          <span className="field-label">配置名称</span>
+          <input className="field-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：DSH · 深读模型" required maxLength={40} autoFocus />
+        </label>
+        <label className="field">
+          <span className="field-label">运行方式</span>
+          <select className="field-input" value={adapterId} onChange={(event) => { setAdapterId(event.target.value as RuntimeId); setModel(''); }}>
+            {runtimes.map((runtime) => <option key={runtime.id} value={runtime.id}>{runtime.label}{runtime.available ? '' : '（本机未就绪）'}</option>)}
+          </select>
+          {adapter ? <span className="field-hint">{adapter.description}</span> : null}
+        </label>
+        {adapter?.supportsModel ? (
+          <label className="field">
+            <span className="field-label">模型 <em>选填</em></span>
+            <input className="field-input" value={model} onChange={(event) => setModel(event.target.value)} placeholder={adapter.defaultModel || '留空使用这个运行方式的默认模型'} maxLength={100} />
+          </label>
+        ) : null}
+        {adapter?.permissionNote ? (
+          <div className="form-callout"><ShieldCheck size={18} /><p>{adapter.permissionNote}</p></div>
+        ) : null}
+        <div className="field">
+          <span className="field-label">启用</span>
+          <label className="scheduling-check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /><span><strong>允许使用这份配置</strong><small>停用后只阻止新的一轮工作；正在跑的任务会继续用它开始时的配置。</small></span></label>
+        </div>
+        <FormError message={error} />
+        <div className="modal-actions">
+          <button type="button" className="btn btn-quiet" onClick={closeDialog}>取消</button>
+          <button type="submit" className="btn btn-primary" disabled={pending || !name.trim()}>
+            {pending ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />} {profileId ? '保存配置' : '创建配置'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function DeleteProjectDialog({ projectId }: { projectId: string }) {
   const { currentProjectId, setCurrentProjectId, closeDialog, toast } = useUi();
   const bootstrap = useBootstrap();
@@ -393,7 +486,7 @@ function ModelField({
 
 /* ---------------------------------- hire ----------------------------------- */
 
-function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initialRoleId?: string; initialRuntimeId?: RuntimeId; invite?: boolean }) {
+function HireDialog({ initialRoleId, initialRuntimeId, initialProfileId, invite = false }: { initialRoleId?: string; initialRuntimeId?: RuntimeId; initialProfileId?: string; invite?: boolean }) {
   const bootstrap = useBootstrap();
   const { currentProjectId, closeDialog, toast } = useUi();
   const queryClient = useQueryClient();
@@ -418,7 +511,9 @@ function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initi
   const project = bootstrap.data?.projects.find((p) => p.id === currentProjectId);
   const role = roles.find((r) => r.id === roleId) || roles[0];
   const species = role ? SPECIES[role.species] : null;
-  const chosenRuntime = runtimes.find((r) => r.id === runtime);
+  const selectedProfile = initialProfileId ? bootstrap.data?.runtimeProfiles.find((profile) => profile.id === initialProfileId) : undefined;
+  const effectiveRuntime = selectedProfile?.adapterId ?? runtime;
+  const chosenRuntime = runtimes.find((r) => r.id === effectiveRuntime);
 
   useEffect(() => {
     if (runtimes.length === 0 && bootstrap.data?.runtimes) setRuntimes(bootstrap.data.runtimes);
@@ -460,8 +555,9 @@ function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initi
       const agent: any = await api('POST', `/api/projects/${project.id}/agents`, {
         roleId: role.id,
         name: name.trim(),
-        runtime,
-        model: effectiveModel(chosenRuntime, model),
+        ...(selectedProfile
+          ? { profileId: selectedProfile.id }
+          : { runtime, model: effectiveModel(chosenRuntime, model) }),
       });
       await queryClient.invalidateQueries();
       closeDialog();
@@ -541,10 +637,16 @@ function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initi
             />
             <span className="field-hint">名字是它的个体称呼；物种“{species.callName}”代表它的岗位天性。</span>
           </label>
-          <ModelField runtime={chosenRuntime} value={model} onChange={setModel} />
+          {selectedProfile ? null : <ModelField runtime={chosenRuntime} value={model} onChange={setModel} />}
         </div>
 
-        <div className="field">
+        {selectedProfile ? (
+          <div className="form-callout">
+            <Sparkles size={18} />
+            <p><strong>使用 Agent 配置「{selectedProfile.name}」</strong><br />{chosenRuntime?.label || selectedProfile.adapterId}{selectedProfile.model ? ` · ${selectedProfile.model}` : ''}。这次招募会直接绑定这份配置。</p>
+          </div>
+        ) : (
+          <div className="field">
           <div className="field-label-row">
             <span className="field-label">它怎样工作</span>
             <button type="button" className="text-button text-button-small" onClick={handleRefresh} disabled={probing}>
@@ -553,9 +655,10 @@ function HireDialog({ initialRoleId, initialRuntimeId, invite = false }: { initi
           </div>
           <RuntimePicker runtimes={runtimes} value={runtime} onChange={handleRuntimeChange} />
           <span className="field-hint">这里只列出这台机器上真实可用的方式。未登录或未安装的选项会变灰。</span>
-        </div>
+          </div>
+        )}
 
-        <PermissionRiskPanel groups={[{ items: permissionRisks(role, runtime) }]} />
+        <PermissionRiskPanel groups={[{ items: permissionRisks(role, effectiveRuntime) }]} />
 
         <FormError message={error} />
         <div className="modal-actions modal-actions-split">
@@ -1231,6 +1334,7 @@ function EditAgentDialog({ agentId }: { agentId: string }) {
   const [name, setName] = useState('');
   const [runtime, setRuntime] = useState<RuntimeId>('claude');
   const [model, setModel] = useState('');
+  const [profileId, setProfileId] = useState('');
   const [initialized, setInitialized] = useState(false);
   const [probing, setProbing] = useState(false);
   const { pending, error, run } = useSubmit();
@@ -1240,6 +1344,7 @@ function EditAgentDialog({ agentId }: { agentId: string }) {
     setName(detailQuery.data.agent.name);
     setRuntime(detailQuery.data.agent.runtime);
     setModel(detailQuery.data.agent.model || '');
+    setProfileId(detailQuery.data.agent.defaultProfileId || '');
     setInitialized(true);
   }, [detailQuery.data, initialized]);
   useEffect(() => {
@@ -1256,11 +1361,22 @@ function EditAgentDialog({ agentId }: { agentId: string }) {
   const { agent, role } = detailQuery.data;
   const species = SPECIES[role.species];
   const chosen = runtimes.find((r) => r.id === runtime);
+  const profiles = bootstrap.data?.runtimeProfiles ?? [];
+  const selectedProfile = profileId ? profiles.find((profile) => profile.id === profileId) : undefined;
   const isWorking = detailQuery.data.tasks.some((t) => t.status === 'in_progress');
 
   function handleRuntimeChange(next: RuntimeId) {
     if (next !== runtime) setModel('');
     setRuntime(next);
+  }
+
+  function handleProfileChange(next: string) {
+    setProfileId(next);
+    const profile = profiles.find((item) => item.id === next);
+    if (profile) {
+      setRuntime(profile.adapterId);
+      setModel(profile.model || '');
+    }
   }
 
   async function handleRefresh() {
@@ -1277,7 +1393,9 @@ function EditAgentDialog({ agentId }: { agentId: string }) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     await run(async () => {
-      await api('PATCH', `/api/agents/${agent.id}`, { name: name.trim(), runtime, model: effectiveModel(chosen, model) });
+      await api('PATCH', `/api/agents/${agent.id}`, profileId
+        ? { name: name.trim(), profileId }
+        : { name: name.trim(), profileId: null, runtime, model: effectiveModel(chosen, model) });
       await queryClient.invalidateQueries();
       closeDialog();
       toast(`${name.trim()} 的工牌已经更新。`);
@@ -1305,17 +1423,38 @@ function EditAgentDialog({ agentId }: { agentId: string }) {
           <span className="field-label">名字</span>
           <input className="field-input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={24} />
         </label>
-        <div className="field">
-          <div className="field-label-row">
-            <span className="field-label">工作方式</span>
-            <button type="button" className="text-button text-button-small" onClick={handleRefresh} disabled={probing}>
-              <RefreshCw size={13} className={probing ? 'spin' : ''} /> {probing ? '正在探测…' : '重新探测'}
-            </button>
+        {profiles.length > 0 ? (
+          <label className="field">
+            <span className="field-label">Agent 配置</span>
+            <select className="field-input" value={profileId} onChange={(event) => handleProfileChange(event.target.value)}>
+              <option value="">不绑定配置（使用工作方式设置）</option>
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>{profile.name}{profile.model ? ` · ${profile.model}` : ''}{profile.enabled ? '' : '（已停用）'}</option>
+              ))}
+            </select>
+            <span className="field-hint">配置集中保存运行方式和模型；改配置后，下一轮开工自动使用新版本。</span>
+          </label>
+        ) : null}
+        {selectedProfile ? (
+          <div className="form-callout">
+            <ShieldCheck size={18} />
+            <p><strong>{selectedProfile.name}</strong><br />{runtimes.find((item) => item.id === selectedProfile.adapterId)?.label || selectedProfile.adapterId}{selectedProfile.model ? ` · ${selectedProfile.model}` : ''}。使用这份配置时，工作方式和模型由配置决定。</p>
           </div>
-          <RuntimePicker runtimes={runtimes} value={runtime} onChange={handleRuntimeChange} />
-          {isWorking ? <span className="field-hint field-warn">它现在正在工作；服务端会拦住更换工作方式的操作，等这一轮结束再改。</span> : null}
-        </div>
-        <ModelField runtime={chosen} value={model} onChange={setModel} />
+        ) : (
+          <>
+            <div className="field">
+              <div className="field-label-row">
+                <span className="field-label">工作方式</span>
+                <button type="button" className="text-button text-button-small" onClick={handleRefresh} disabled={probing}>
+                  <RefreshCw size={13} className={probing ? 'spin' : ''} /> {probing ? '正在探测…' : '重新探测'}
+                </button>
+              </div>
+              <RuntimePicker runtimes={runtimes} value={runtime} onChange={handleRuntimeChange} />
+              {isWorking ? <span className="field-hint field-warn">它现在正在工作；服务端会拦住更换工作方式的操作，等这一轮结束再改。</span> : null}
+            </div>
+            <ModelField runtime={chosen} value={model} onChange={setModel} />
+          </>
+        )}
         <FormError message={error} />
         <div className="modal-actions">
           <button type="button" className="btn btn-quiet" onClick={closeDialog}>不改了</button>
@@ -1339,7 +1478,9 @@ export function DialogHost() {
     case 'delete-project':
       return <DeleteProjectDialog key={`delete-project-${dialog.projectId}`} projectId={dialog.projectId} />;
     case 'hire':
-      return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}-${dialog.invite ? 'invite' : 'hire'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} invite={dialog.invite} />;
+      return <HireDialog key={`hire-${dialog.roleId || 'any'}-${dialog.runtimeId || 'default'}-${dialog.profileId || 'no-profile'}-${dialog.invite ? 'invite' : 'hire'}`} initialRoleId={dialog.roleId} initialRuntimeId={dialog.runtimeId} initialProfileId={dialog.profileId} invite={dialog.invite} />;
+    case 'agent-profile':
+      return <AgentProfileDialog key={`agent-profile-${dialog.profileId || 'new'}`} profileId={dialog.profileId} />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':

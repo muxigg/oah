@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, CheckCircle2, Plug, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { RuntimeId, RuntimeInfo } from '../../shared/types';
 import { errorMessage } from '../api';
 import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
@@ -9,7 +9,7 @@ import { useUi } from '../ui-context';
 const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩' };
 
 export default function RuntimesPage() {
-  useDocumentTitle('运行方式');
+  useDocumentTitle('Agent 配置');
   const bootstrap = useBootstrap();
   const queryClient = useQueryClient();
   const { currentProjectId, openDialog, toast } = useUi();
@@ -22,6 +22,7 @@ export default function RuntimesPage() {
   }, [bootstrap.data?.runtimes]);
 
   const project = bootstrap.data?.projects.find((item) => item.id === currentProjectId);
+  const profiles = bootstrap.data?.runtimeProfiles ?? [];
 
   async function probe() {
     setProbing(true);
@@ -44,7 +45,7 @@ export default function RuntimesPage() {
     <div className="page runtimes-page">
       <header className="runtimes-header reveal">
         <div>
-          <div className="eyebrow">TOOLSHED · 运行方式</div>
+          <div className="eyebrow">TOOLSHED · AGENT 配置</div>
           <h1 className="page-title">
             把合适的工具，<br />
             <em>接到林地里来。</em>
@@ -57,6 +58,54 @@ export default function RuntimesPage() {
           <RefreshCw size={15} className={probing ? 'spin' : ''} /> {probing ? '探测中…' : '重新探测'}
         </button>
       </header>
+
+      <section className="agent-profiles-section reveal reveal-delay-1" aria-label="Agent 配置">
+        <div className="agent-profiles-head">
+          <div>
+            <div className="eyebrow">AGENT PROFILES · 可复用配置</div>
+            <h2>Agent 配置</h2>
+            <p>给同一套运行方式保存不同的名字与模型。绑定到同事后，它下一次开工就会使用这份配置；以后新增运行方式也会出现在这里。</p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={() => openDialog({ type: 'agent-profile' })}>
+            <Plus size={15} /> 新增配置
+          </button>
+        </div>
+        {profiles.length === 0 ? (
+          <div className="agent-profiles-empty">
+            <Plug size={20} />
+            <p>还没有 Agent 配置。可以先新增一份“DSH · 深读模型”，再在同事的「调整工牌」里绑定。</p>
+          </div>
+        ) : (
+          <div className="agent-profiles-grid">
+            {profiles.map((profile) => {
+              const runtime = runtimes.find((item) => item.id === profile.adapterId);
+              return (
+                <article key={profile.id} className={`agent-profile-card ${profile.enabled ? 'is-enabled' : 'is-disabled'}`}>
+                  <div className="agent-profile-top">
+                    <span className="agent-profile-glyph">{RUNTIME_GLYPH[profile.adapterId] || '?'}</span>
+                    <div>
+                      <h3>{profile.name}</h3>
+                      <small>{runtime?.label || profile.adapterId}{profile.model ? ` · ${profile.model}` : ''} · v{profile.revision}</small>
+                    </div>
+                    <span className={`runtime-status ${profile.enabled ? 'is-ready' : ''}`}>{profile.enabled ? '已启用' : '已停用'}</span>
+                  </div>
+                  <p className="agent-profile-meta">
+                    {runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
+                  </p>
+                  <div className="agent-profile-actions">
+                    <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'agent-profile', profileId: profile.id })}>
+                      <Pencil size={13} /> 编辑
+                    </button>
+                    <button type="button" className="btn btn-quiet" disabled={!profile.enabled || !runtime?.available || !project} onClick={() => openDialog({ type: 'hire', runtimeId: profile.adapterId, profileId: profile.id })}>
+                      用此配置招募 <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {actionError ? (
         <div className="task-action-error" role="alert"><AlertCircle size={17} /><div><strong>探测没有完成</strong><p>{actionError}</p></div></div>

@@ -12,6 +12,7 @@ import { startAgentRun, type AgentRunOutcome } from './runtimes';
 import type { AgentToolContext } from './runner';
 import { getBranchSha, getTaskDiff, integrationFiles } from './git';
 import { getMonthlyBudgetState } from './scheduler';
+import { resolveAgentForRun } from './runtimeProfiles';
 
 type Publish = (event: string, payload: Record<string, unknown>) => void;
 
@@ -218,10 +219,11 @@ export class CoordinatorChat {
       const skip = () => {
         this.db.prepare("UPDATE chat_turns SET status='skipped', ended_at=? WHERE id=?").run(nowIso(), turn.id);
       };
-      const agent = turn.agent_id ? getAgent(this.db, turn.agent_id) : null;
+      let agent = turn.agent_id ? getAgent(this.db, turn.agent_id) : null;
       const project = getProject(this.db, turn.project_id);
       const role = agent ? getRole(this.db, agent.roleId) : null;
       if (!agent || !project || !role || agent.retiredAt) throw new Error(kind === 'review' ? '协调者已经不在岗，无法内审。' : '协调者已经不在岗，无法回复群聊。');
+      agent = resolveAgentForRun(this.db, agent);
 
       const trigger = turn.trigger_message_id ? getGroupMessage(this.db, turn.trigger_message_id) : null;
       const allAgents = listActiveAgents(this.db, project.id);

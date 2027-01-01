@@ -23,6 +23,7 @@ import { runtimeMeta, startAgentRun, type AgentRunHandle, type AgentRunOutcome }
 import { maxConcurrent, port, runTimeoutMs } from './config';
 import { ensureWorktreeSandboxAcl } from './windowsAcl';
 import { ensureWorkOrderWorkspace, getWorkOrder, isVerifier, reviewVerdict } from './workOrders';
+import { resolveAgentForRun } from './runtimeProfiles';
 
 export type Publish = (reason: string, payload?: Record<string, unknown>) => void;
 
@@ -196,9 +197,10 @@ export class RunManager {
     }
     const project = getProject(this.db, task.projectId);
     if (!project) throw new HttpError(404, '没有找到任务所属的项目。');
-    const agent = getAgent(this.db, assigneeId);
+    let agent = getAgent(this.db, assigneeId);
     if (!agent) throw new HttpError(409, '任务指定的同事已经不在了。');
     if (agent.retiredAt) throw new HttpError(409, '这位同事已经离开林地，不能再开工。请先把任务改派给在岗同事。');
+    agent = resolveAgentForRun(this.db, agent);
     const role = getRole(this.db, agent.roleId);
     if (!role) throw new HttpError(409, '找不到这位同事的岗位说明。');
     if (kind !== 'feedback' && task.dependsOn.length > 0) {
