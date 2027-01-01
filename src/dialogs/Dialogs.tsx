@@ -354,6 +354,12 @@ function DeleteProjectDialog({ projectId }: { projectId: string }) {
         if (remaining.length > 0) setCurrentProjectId(remaining[0].id);
         else setCurrentProjectId(null);
         navigate('/');
+        closeDialog();
+        toast(`栖息地「${projectName}」已从林地删除。`, 'success');
+        // Other project-scoped queries are still mounted until the router
+        // updates. Reloading with the now-current project removes that race.
+        window.setTimeout(() => window.location.assign('/'), 50);
+        return;
       }
       closeDialog();
       toast(`栖息地「${projectName}」已从林地删除。`, 'success');

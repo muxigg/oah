@@ -409,7 +409,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       const profiles = await (await fetch(`${base}/api/runtime-profiles`)).json();
       return profiles.find((profile: any) => profile.name === '界面验收彩排配置' && profile.adapterId === 'demo');
     });
-    await page.locator('.agent-profile-card').filter({ hasText: '界面验收彩排配置' }).waitFor();
+    const profileCard = page.locator('.agent-profile-card').filter({ hasText: '界面验收彩排配置' });
+    await profileCard.waitFor();
+    await profileCard.getByRole('button', { name: '测试连接' }).click();
+    await profileCard.locator('.agent-profile-probe.is-ok').waitFor();
 
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);

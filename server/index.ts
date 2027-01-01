@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { APP_VERSION, dataDir, port } from './config';
@@ -215,8 +216,51 @@ app.patch('/api/runtime-profiles/:id', (req, res) => {
 app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  if (profile.adapterId === 'cli-stdio') {
+    const command = profile.settings.command;
+    if (!command) {
+      res.json({ ok: false, statusLabel: '缺少可执行程序', detail: '请先在配置里填写可执行程序路径。' });
+      return;
+    }
+    const result = spawnSync(command, ['--version'], { encoding: 'utf8', timeout: 6000, windowsHide: true });
+    const detail = (result.error?.message || result.stderr || result.stdout || '').trim().split(/\r?\n/)[0].slice(0, 500);
+    res.json(result.status === 0 && !result.error
+      ? { ok: true, statusLabel: '可执行程序可用', detail }
+      : { ok: false, statusLabel: result.error ? '无法启动可执行程序' : '程序检查没有通过', detail: detail || `--version 退出码 ${result.status}` });
+    return;
+  }
+  if (profile.adapterId === 'http-chat') {
+    const endpoint = profile.settings.endpoint;
+    if (!endpoint) {
+      res.json({ ok: false, statusLabel: '缺少接口地址', detail: '请先填写 OpenAI 兼容的 chat/completions 地址。' });
+      return;
+    }
+    const apiKey = profile.settings.apiKeyEnv ? process.env[profile.settings.apiKeyEnv] : '';
+    if (profile.settings.apiKeyEnv && !apiKey) {
+      res.json({ ok: false, statusLabel: '缺少 API Key 环境变量', detail: `没有找到环境变量 ${profile.settings.apiKeyEnv}。` });
+      return;
+    }
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+        body: JSON.stringify({ model: profile.model || undefined, messages: [{ role: 'user', content: 'Reply with OK. This is a connection check.' }], max_tokens: 1 }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await response.text();
+      res.json(response.ok
+        ? { ok: true, statusLabel: 'HTTP 接口已响应', detail: text.replace(/\s+/g, ' ').trim().slice(0, 500) }
+        : { ok: false, statusLabel: `HTTP ${response.status}`, detail: text.replace(/\s+/g, ' ').trim().slice(0, 800) });
+    } catch (error) {
+      res.json({ ok: false, statusLabel: '接口连接失败', detail: error instanceof Error ? error.message : String(error) });
+    }
+    return;
+  }
   const runtimes = await probeRuntimes(true);
-  res.json(runtimes.find((runtime) => runtime.id === profile.adapterId) || null);
+  const runtime = runtimes.find((item) => item.id === profile.adapterId);
+  res.json(runtime
+    ? { ok: runtime.available, statusLabel: runtime.statusLabel, detail: runtime.detail }
+    : { ok: false, statusLabel: '运行方式不可用', detail: '' });
 });
 
 app.get('/api/diagnostics', async (_req, res) => {

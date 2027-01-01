@@ -1076,6 +1076,21 @@
   font-size: 10px;
 }
 
+.agent-profile-probe {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.agent-profile-probe.is-ok {
+  color: var(--moss);
+}
+
+.agent-profile-probe.is-fail {
+  color: var(--rust);
+}
+
 .agent-profile-actions {
   display: flex;
   flex-wrap: wrap;

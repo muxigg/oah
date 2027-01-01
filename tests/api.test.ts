@@ -1201,6 +1201,8 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
 
   const demoProfile = await api('POST', '/api/runtime-profiles', { name: '彩排专用', adapterId: 'demo' }, 201);
   assert.equal(demoProfile.model, null);
+  const demoProbe = await api('POST', `/api/runtime-profiles/${demoProfile.id}/probe`, {});
+  assert.equal(demoProbe.ok, true);
   const missingCommand = await api('POST', '/api/runtime-profiles', { name: '缺命令', adapterId: 'cli-stdio' }, 400);
   assert.match(missingCommand.error, /可执行程序/);
   const insecureHttp = await api('POST', '/api/runtime-profiles', {
@@ -1212,6 +1214,8 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
   }, 201);
   assert.equal(cliProfile.model, null);
   assert.deepEqual(cliProfile.settings, { command: 'C:/tools/echo.exe', args: ['--mode', 'echo'] });
+  const missingCli = await api('POST', `/api/runtime-profiles/${cliProfile.id}/probe`, {});
+  assert.equal(missingCli.ok, false);
   const httpProfile = await api('POST', '/api/runtime-profiles', {
     name: '本地兼容模型', adapterId: 'http-chat', model: 'local-chat', settings: { endpoint: 'https://example.com/v1/chat/completions', apiKeyEnv: 'LOCAL_CHAT_KEY' },
   }, 201);

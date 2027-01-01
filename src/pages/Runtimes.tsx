@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, CheckCircle2, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
-import type { RuntimeId, RuntimeInfo } from '../../shared/types';
-import { errorMessage } from '../api';
+import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import type { RuntimeId, RuntimeInfo, RuntimeProfile } from '../../shared/types';
+import { api, errorMessage } from '../api';
 import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
 
@@ -16,6 +16,8 @@ export default function RuntimesPage() {
   const { currentProjectId, openDialog, toast } = useUi();
   const [runtimes, setRuntimes] = useState<RuntimeInfo[]>(() => bootstrap.data?.runtimes ?? []);
   const [probing, setProbing] = useState(false);
+  const [testingProfile, setTestingProfile] = useState<string | null>(null);
+  const [profileProbes, setProfileProbes] = useState<Record<string, { ok: boolean; statusLabel: string; detail: string }>>({});
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
@@ -40,6 +42,19 @@ export default function RuntimesPage() {
       toast(message, 'error');
     } finally {
       setProbing(false);
+    }
+  }
+
+  async function testProfile(profile: RuntimeProfile) {
+    setTestingProfile(profile.id);
+    try {
+      const result = await api<{ ok: boolean; statusLabel: string; detail: string }>('POST', `/api/runtime-profiles/${profile.id}/probe`, {});
+      setProfileProbes((current) => ({ ...current, [profile.id]: result }));
+      toast(`${profile.name}：${result.statusLabel}${result.detail ? ` · ${result.detail}` : ''}`, result.ok ? 'success' : 'error');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setTestingProfile(null);
     }
   }
 
@@ -94,7 +109,11 @@ export default function RuntimesPage() {
                   <p className="agent-profile-meta">
                     {PROFILE_ONLY_RUNTIMES.has(profile.adapterId) ? '按配置连接' : runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
                   </p>
+                  {profileProbes[profile.id] ? <p className={`agent-profile-probe ${profileProbes[profile.id].ok ? 'is-ok' : 'is-fail'}`}>{profileProbes[profile.id].statusLabel}{profileProbes[profile.id].detail ? ` · ${profileProbes[profile.id].detail}` : ''}</p> : null}
                   <div className="agent-profile-actions">
+                    <button type="button" className="btn btn-quiet" disabled={testingProfile === profile.id} onClick={() => void testProfile(profile)}>
+                      {testingProfile === profile.id ? <LoaderCircle size={13} className="spin" /> : null} 测试连接
+                    </button>
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'agent-profile', profileId: profile.id })}>
                       <Pencil size={13} /> 编辑
                     </button>
