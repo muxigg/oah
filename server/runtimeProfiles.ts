@@ -179,11 +179,23 @@ export function restoreRuntimeProfileVersion(db: DB, id: string, revision: numbe
   });
 }
 
-export function resolveAgentForRun(db: DB, agent: Agent): Agent {
-  if (!agent.defaultProfileId) return agent;
+export interface ResolvedAgentForRun {
+  agent: Agent;
+  profile: RuntimeProfile | null;
+}
+
+export function resolveAgentForRunSnapshot(db: DB, agent: Agent): ResolvedAgentForRun {
+  if (!agent.defaultProfileId) return { agent, profile: null };
   const profile = getRuntimeProfile(db, agent.defaultProfileId);
   if (!profile) throw new HttpError(409, '这位同事使用的 Agent 配置已经不存在了，请重新选择配置。');
   if (!profile.enabled) throw new HttpError(409, `Agent 配置「${profile.name}」已停用，请先启用或换一个配置。`);
   if (!runtimeMeta(profile.adapterId)) throw new HttpError(409, `Agent 配置「${profile.name}」的运行方式不可用。`);
-  return { ...agent, runtime: profile.adapterId, model: profile.model, profileSettings: profile.settings };
+  return {
+    agent: { ...agent, runtime: profile.adapterId, model: profile.model, profileSettings: profile.settings },
+    profile,
+  };
+}
+
+export function resolveAgentForRun(db: DB, agent: Agent): Agent {
+  return resolveAgentForRunSnapshot(db, agent).agent;
 }

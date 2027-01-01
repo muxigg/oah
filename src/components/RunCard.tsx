@@ -1,13 +1,24 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, ChevronDown, FilePenLine, FilePlus2, FileText, FileX2, Info, MessageSquareText, Search, Square, Terminal, Wrench } from 'lucide-react';
+import { AlertCircle, ChevronDown, FilePenLine, FilePlus2, FileText, FileX2, Info, MessageSquareText, Search, ShieldCheck, Square, Terminal, Wrench } from 'lucide-react';
 import { SPECIES } from '../../shared/species';
 import { diagnoseRunFailure } from '../../shared/run-diagnosis';
+import { SANDBOX_OPTIONS, TOOL_GROUP_OPTIONS } from '../../shared/policy';
 import type { Role, Run, RunEvent } from '../../shared/types';
-import { formatCost, formatDateTime, formatDuration, timeAgo } from '../lib/format';
+import { formatCost, formatDateTime, formatDuration, runtimeModelLabel, timeAgo } from '../lib/format';
+import { useBootstrap } from '../data';
 import { AnimalPortrait } from './AnimalPortrait';
 import { Prose } from './Prose';
 import { StatusPill } from './StatusPill';
 /* -------------------------------- run log --------------------------------- */
+
+function snapshotTools(tools: string[]): string {
+  const labels = TOOL_GROUP_OPTIONS.filter((option) => tools.includes(option.value)).map((option) => option.label);
+  return labels.length ? labels.join('、') : '无工具';
+}
+
+function snapshotSandbox(mode: string): string {
+  return SANDBOX_OPTIONS.find((option) => option.value === mode)?.label || mode;
+}
 
 function toolIcon(title: string): ReactNode {
   if (title.includes('命令')) return <Terminal size={13} />;
@@ -86,6 +97,12 @@ export function RunCard({
   const [expanded, setExpanded] = useState(latest);
   const [showProcess, setShowProcess] = useState(run.status === 'running' || run.status === 'failed');
   const [now, setNow] = useState(() => Date.now());
+  const bootstrap = useBootstrap();
+  const snapshot = run.executionSnapshot;
+  const runtimeInfo = bootstrap.data?.runtimes.find((item) => item.id === run.runtime);
+  const modelLabel = runtimeInfo?.supportsModel === false
+    ? '不使用模型'
+    : runtimeModelLabel(runtimeInfo, snapshot?.profile.effectiveModel) || snapshot?.profile.model || '适配器默认模型';
   const isLive = run.status === 'running' || run.status === 'queued';
   useEffect(() => {
     if (!isLive) return;
@@ -158,6 +175,41 @@ export function RunCard({
               <p>{run.feedback}</p>
             </blockquote>
           ) : null}
+          {snapshot ? (
+            <div className="run-snapshot">
+              <div className="run-snapshot-title">
+                <ShieldCheck size={13} />
+                <strong>本轮运行快照</strong>
+                <span>开始后固定，不会随配置修改或回滚改写</span>
+              </div>
+              <dl className="run-snapshot-grid">
+                <div>
+                  <dt>Agent 配置</dt>
+                  <dd>{snapshot.profile.id ? `${snapshot.profile.name || '未命名配置'} · v${snapshot.profile.revision}` : '未绑定配置'}</dd>
+                </div>
+                <div>
+                  <dt>适配器</dt>
+                  <dd>{runtimeInfo?.label || snapshot.profile.adapterId}</dd>
+                </div>
+                <div>
+                  <dt>实际模型</dt>
+                  <dd>{modelLabel}</dd>
+                </div>
+                <div>
+                  <dt>岗位权限</dt>
+                  <dd>{snapshot.permissions.roleTitle} · {snapshotSandbox(snapshot.permissions.sandboxMode)} · {snapshotTools(snapshot.permissions.allowedTools)}</dd>
+                </div>
+                <div className="run-snapshot-wide">
+                  <dt>适配器权限</dt>
+                  <dd>{snapshot.permissions.adapterPolicy}</dd>
+                </div>
+              </dl>
+            </div>
+          ) : (
+            <p className="run-snapshot-legacy">
+              <Info size={13} /> 这轮早于运行快照功能，只保留了适配器 {runtimeInfo?.label || run.runtime || '未知'}，配置版本和权限没有记录。
+            </p>
+          )}
           {run.status === 'failed' ? (
             <div className="run-error">
               <AlertCircle size={18} />

@@ -145,14 +145,24 @@ export default function App() {
     const source = new EventSource('/api/stream');
     let timer: number | undefined;
     source.onmessage = (event) => {
+      let data: any;
       try {
-        const data = JSON.parse(event.data);
+        data = JSON.parse(event.data);
         window.dispatchEvent(new CustomEvent(SERVER_EVENT, { detail: data }));
       } catch {
         /* malformed heartbeat or event: ignore for notifications */
+        return;
       }
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        if (data?.reason === 'project.deleted' && typeof data.projectId === 'string') {
+          // Project-scoped components may still be mounted until the selection
+          // updates. Refreshing their deleted project id would produce a 404,
+          // so only refresh the bootstrap list; the selection effect then
+          // swaps to another habitat (or none) and unmounts the old queries.
+          void queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+          return;
+        }
         queryClient.invalidateQueries();
       }, 160);
     };

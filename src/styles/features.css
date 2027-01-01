@@ -3859,6 +3859,26 @@
   white-space: pre-wrap;
 }
 
+.group-message-execution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.group-message-execution svg {
+  flex: 0 0 auto;
+  color: var(--moss);
+}
+
+.group-message-execution span {
+  overflow-wrap: anywhere;
+}
+
 .group-workorder-tasks {
   display: flex;
   flex-direction: column;

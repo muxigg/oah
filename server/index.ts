@@ -742,7 +742,9 @@ app.get('/api/projects/:id/usage', (req, res) => {
   const allRows = db
     .prepare(
       `SELECT r.*, t.code AS task_code, t.title AS task_title,
-              a.name AS agent_name, a.role_id AS agent_role_id, a.model AS agent_model, a.runtime AS agent_runtime
+              a.name AS agent_name, a.role_id AS agent_role_id, a.model AS agent_model, a.runtime AS agent_runtime,
+              r.model AS usage_model, r.runtime AS usage_runtime,
+              CASE WHEN r.snapshot_json IS NOT NULL THEN 1 ELSE 0 END AS usage_has_snapshot
        FROM runs r
        JOIN tasks t ON t.id = r.task_id
        JOIN agents a ON a.id = r.agent_id
@@ -751,7 +753,9 @@ app.get('/api/projects/:id/usage', (req, res) => {
     )
     .all(project.id) as any[];
   const turns = db.prepare(`SELECT c.*, a.name AS agent_name, a.role_id AS agent_role_id,
-    COALESCE(c.model,a.model) AS agent_model,a.runtime AS agent_runtime, COALESCE(t.code,'群聊') AS task_code,
+    COALESCE(c.model,a.model) AS agent_model, COALESCE(c.runtime,a.runtime) AS agent_runtime,
+    c.model AS usage_model, c.runtime AS usage_runtime, 1 AS usage_has_snapshot,
+    COALESCE(t.code,'群聊') AS task_code,
     CASE c.kind WHEN 'review' THEN '协调者内审' WHEN 'peer' THEN '同事答复' WHEN 'blocker' THEN '阻塞分析'
     WHEN 'delivery' THEN '最终汇总' ELSE '群聊回复' END AS task_title
     FROM chat_turns c JOIN agents a ON a.id=c.agent_id LEFT JOIN tasks t ON t.id=c.task_id
@@ -803,8 +807,12 @@ app.get('/api/projects/:id/usage', (req, res) => {
   for (const row of rows) {
     const agent = agentById.get(row.agent_id);
     const role = agent ? rolesById.get(agent.roleId) : undefined;
-    const runtime = row.runtime || row.agent_runtime || agent?.runtime || 'unknown';
-    const model = row.agent_model || agent?.model || null;
+    const runtime = row.usage_runtime || row.agent_runtime || agent?.runtime || 'unknown';
+    // New runs use their immutable snapshot. Old task runs have no stored
+    // model, so only those keep the historical fallback to the current agent.
+    const model = row.usage_has_snapshot
+      ? row.usage_model || null
+      : row.agent_model || agent?.model || null;
     const info = modelInfo(runtime, model);
     const runCounts = rowUsageInput(row);
     addUsageRun(totals, runCounts);

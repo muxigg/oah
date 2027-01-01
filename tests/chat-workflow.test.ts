@@ -71,6 +71,15 @@ test('真实消息和工具链路涵盖计划确认、直接派工、同事答�
   assert.equal((await send('实现需求','request-1')).message.id,first.message.id);
   const delivered = await until(r=>r.workOrders.some(o=>o.status==='delivered'));
   const order = delivered.workOrders[0];
+  const deliverySnapshot = delivered.messages.find(m=>m.kind==='delivery')?.executionSnapshot;
+  assert.ok(deliverySnapshot, 'the delivered work-order card carries the chat turn execution snapshot');
+  assert.equal(deliverySnapshot.profile.id, null, 'agents without a reusable profile are still snapshotted');
+  assert.equal(deliverySnapshot.profile.adapterId, 'dsh');
+  assert.equal(deliverySnapshot.profile.effectiveModel, 'deepseek-flash');
+  assert.equal(deliverySnapshot.permissions.roleId, 'goose');
+  assert.deepEqual(deliverySnapshot.permissions.allowedTools, [], 'delivery summary turns are restricted to read-only with no tools');
+  assert.equal(deliverySnapshot.permissions.sandboxMode, 'read-only');
+  assert.match(deliverySnapshot.permissions.adapterPolicy, /permission=read-only/);
   const tasks = (await board()).tasks;
   assert.equal(tasks.length,3);
   assert.ok(tasks.every(t=>t.workOrderId===order.id && t.status==='done'));

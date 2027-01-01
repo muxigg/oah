@@ -745,7 +745,7 @@ function startCodex(ctx: AgentRunContext, resume: boolean): AgentRunHandle {
 
 const DSH_DEFAULT_MODEL = 'deepseek-flash';
 
-function normalizeDshModel(input: string | null | undefined): string {
+export function normalizeDshModel(input: string | null | undefined): string {
   const raw = (input || DSH_DEFAULT_MODEL).trim();
   const byLabel: Record<string, string> = {
     'deepseek-v4.1-flash': 'deepseek-flash',

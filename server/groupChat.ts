@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConfirmationRequest, GroupChatReport, GroupMessage, Task } from '../shared/types';
+import { parseExecutionSnapshot } from '../shared/execution-snapshot';
 import { addActivity, getAgent, getRole, getTask, nextTaskCode, nowIso, type DB } from './db';
 import { HttpError } from './errors';
 import { listWorkOrders } from './workOrders';
@@ -31,6 +32,7 @@ function mapGroupMessage(row: any): GroupMessage {
     draftId: row.draft_id ?? null,
     teamAction: row.team_action ?? null,
     planOnly: Boolean(row.plan_only),
+    executionSnapshot: parseExecutionSnapshot(row.execution_snapshot_json),
     createdAt: row.created_at,
   };
 }
@@ -54,7 +56,8 @@ function mapConfirmation(row: any): ConfirmationRequest {
   };
 }
 
-const MESSAGE_SELECT = `SELECT m.*, a.name AS author_name, r.title AS author_role_title
+const MESSAGE_SELECT = `SELECT m.*, a.name AS author_name, r.title AS author_role_title,
+  (SELECT ct.snapshot_json FROM chat_turns ct WHERE ct.reply_message_id = m.id AND ct.snapshot_json IS NOT NULL ORDER BY ct.created_at DESC LIMIT 1) AS execution_snapshot_json
   FROM group_messages m
   LEFT JOIN agents a ON a.id = m.author_agent_id
   LEFT JOIN roles r ON r.id = a.role_id`;

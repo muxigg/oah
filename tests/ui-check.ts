@@ -198,6 +198,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await page.locator('.process-tool').first().waitFor();
     await page.locator('.run-activity-strip').first().waitFor();
     assert.match(await page.locator('.run-activity-strip').first().innerText(), /次工具/);
+    const runSnapshot = page.locator('.run-snapshot').first();
+    await runSnapshot.waitFor();
+    assert.match(await runSnapshot.innerText(), /本轮运行快照/);
+    assert.match(await runSnapshot.innerText(), /未绑定配置/);
+    assert.match(await runSnapshot.innerText(), /彩排模式/);
     assert.match(await page.locator('.task-hero .task-actions').innerText(), /验收通过并合并/);
     await waitFor('browser notifications for awaiting review and budget', async () =>
       await page.evaluate(() => {
@@ -760,6 +765,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
       return report.messages.some((message: any) => message.authorType === 'agent' && message.kind === 'text' && message.authorAgentId === chatCoordinatorId);
     });
     await page.locator('.group-message.from-agent:not(.is-task-update)').filter({ hasText: '彩排交付完成' }).waitFor();
+    const chatExecution = page.locator('.group-message.from-agent .group-message-execution').first();
+    await chatExecution.waitFor();
+    assert.match(await chatExecution.innerText(), /彩排模式/);
     const workerNotes = page.locator('.group-message.from-agent.is-task-update');
     assert.ok((await workerNotes.count()) >= 2, 'the task assignee speaks when accepting and finishing a task');
     assert.match(await workerNotes.first().innerText(), /阿试/);

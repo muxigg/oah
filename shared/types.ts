@@ -162,6 +162,7 @@ export interface GroupMessage {
   draftId?: string | null;
   teamAction?: 'send-message' | 'ask-agent' | 'handoff' | 'report-blocker' | 'reply-message' | null;
   planOnly?: boolean;
+  executionSnapshot?: ExecutionSnapshot | null;
   createdAt: string;
 }
 
@@ -274,6 +275,34 @@ export interface RuntimeProfileVersion {
   createdAt: string;
 }
 
+export interface ExecutionProfileSnapshot {
+  id: string | null;
+  name: string | null;
+  revision: number | null;
+  adapterId: RuntimeId;
+  /** Model saved on the Agent/profile. Empty means the adapter decides. */
+  model: string | null;
+  /** Model the adapter actually received, including known defaults. */
+  effectiveModel: string | null;
+}
+
+export interface ExecutionPermissionSnapshot {
+  roleId: string;
+  roleTitle: string;
+  roleUpdatedAt: string;
+  allowedTools: ToolGroup[];
+  sandboxMode: SandboxMode;
+  /** Human-readable adapter invocation policy captured at run start. */
+  adapterPolicy: string;
+}
+
+export interface ExecutionSnapshot {
+  version: 1;
+  capturedAt: string;
+  profile: ExecutionProfileSnapshot;
+  permissions: ExecutionPermissionSnapshot;
+}
+
 export interface Task {
   id: string;
   projectId: string;
@@ -303,6 +332,8 @@ export interface Run {
   taskId: string;
   agentId: string;
   runtime: string;
+  model: string | null;
+  executionSnapshot: ExecutionSnapshot | null;
   seq: number;
   status: RunStatus;
   trigger: 'dispatch' | 'feedback' | 'retry';

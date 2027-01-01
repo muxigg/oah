@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { defaultRolePolicy } from '../shared/policy';
 import type { SandboxMode, ToolGroup } from '../shared/policy';
+import { parseExecutionSnapshot } from '../shared/execution-snapshot';
 import type {
   Activity,
   Agent,
@@ -123,6 +124,10 @@ export function openDatabase(dir: string): DB {
       task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
       agent_id TEXT NOT NULL REFERENCES agents(id),
       runtime TEXT NOT NULL DEFAULT '',
+      model TEXT,
+      profile_id TEXT,
+      profile_revision INTEGER,
+      snapshot_json TEXT,
       seq INTEGER NOT NULL,
       status TEXT NOT NULL,
       trigger TEXT NOT NULL DEFAULT 'dispatch',
@@ -292,7 +297,12 @@ export function openDatabase(dir: string): DB {
       duration_ms INTEGER,
       input_tokens INTEGER,
       output_tokens INTEGER,
-      cost_usd REAL
+      cost_usd REAL,
+      runtime TEXT,
+      model TEXT,
+      profile_id TEXT,
+      profile_revision INTEGER,
+      snapshot_json TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_agents_project ON agents(project_id);
@@ -316,6 +326,10 @@ export function openDatabase(dir: string): DB {
   if (!runColumns.some((column) => column.name === 'runtime')) {
     db.exec("ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''");
   }
+  if (!runColumns.some((column) => column.name === 'model')) db.exec('ALTER TABLE runs ADD COLUMN model TEXT');
+  if (!runColumns.some((column) => column.name === 'profile_id')) db.exec('ALTER TABLE runs ADD COLUMN profile_id TEXT');
+  if (!runColumns.some((column) => column.name === 'profile_revision')) db.exec('ALTER TABLE runs ADD COLUMN profile_revision INTEGER');
+  if (!runColumns.some((column) => column.name === 'snapshot_json')) db.exec('ALTER TABLE runs ADD COLUMN snapshot_json TEXT');
   if (!runColumns.some((column) => column.name === 'input_tokens')) db.exec('ALTER TABLE runs ADD COLUMN input_tokens INTEGER');
   if (!runColumns.some((column) => column.name === 'output_tokens')) db.exec('ALTER TABLE runs ADD COLUMN output_tokens INTEGER');
   if (!runColumns.some((column) => column.name === 'cache_read_tokens')) db.exec('ALTER TABLE runs ADD COLUMN cache_read_tokens INTEGER');
@@ -385,7 +399,10 @@ export function openDatabase(dir: string): DB {
     work_orders: ['source_message_id TEXT', 'delivery_sha TEXT'],
     group_messages: ['request_id TEXT', 'run_id TEXT', 'draft_id TEXT', 'team_action TEXT', 'plan_only INTEGER NOT NULL DEFAULT 0'],
     confirmation_requests: ['run_id TEXT'],
-    chat_turns: ['review_outcome TEXT', 'subject_run_id TEXT', 'subject_sha TEXT', 'total_tokens INTEGER', 'runtime TEXT', 'model TEXT'],
+    chat_turns: [
+      'review_outcome TEXT', 'subject_run_id TEXT', 'subject_sha TEXT', 'total_tokens INTEGER',
+      'runtime TEXT', 'model TEXT', 'profile_id TEXT', 'profile_revision INTEGER', 'snapshot_json TEXT',
+    ],
   })) {
     const names = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(row => row.name));
     for (const column of columns) {
@@ -399,6 +416,30 @@ export function openDatabase(dir: string): DB {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_source ON plan_drafts(project_id, source_message_id);
     CREATE INDEX IF NOT EXISTS idx_turn_subject ON chat_turns(task_id, kind, subject_run_id);
     CREATE INDEX IF NOT EXISTS idx_turn_queue ON chat_turns(project_id, status, created_at);
+  `);
+  // A run snapshot is append-only evidence. Once written, the adapter, model,
+  // profile revision and full snapshot cannot be changed by any later update.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS runs_execution_snapshot_immutable
+    BEFORE UPDATE OF runtime, model, profile_id, profile_revision, snapshot_json ON runs
+    WHEN OLD.snapshot_json IS NOT NULL AND (
+      NEW.runtime IS NOT OLD.runtime OR NEW.model IS NOT OLD.model
+      OR NEW.profile_id IS NOT OLD.profile_id OR NEW.profile_revision IS NOT OLD.profile_revision
+      OR NEW.snapshot_json IS NOT OLD.snapshot_json
+    )
+    BEGIN
+      SELECT RAISE(ABORT, '运行快照不可修改。');
+    END;
+    CREATE TRIGGER IF NOT EXISTS chat_turns_execution_snapshot_immutable
+    BEFORE UPDATE OF runtime, model, profile_id, profile_revision, snapshot_json ON chat_turns
+    WHEN OLD.snapshot_json IS NOT NULL AND (
+      NEW.runtime IS NOT OLD.runtime OR NEW.model IS NOT OLD.model
+      OR NEW.profile_id IS NOT OLD.profile_id OR NEW.profile_revision IS NOT OLD.profile_revision
+      OR NEW.snapshot_json IS NOT OLD.snapshot_json
+    )
+    BEGIN
+      SELECT RAISE(ABORT, '群聊运行快照不可修改。');
+    END;
   `);
   const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as any[];
   if (!agentColumns.some((column) => column.name === 'retired_at')) {
@@ -569,6 +610,8 @@ export function mapRun(r: any): Run {
     taskId: r.task_id,
     agentId: r.agent_id,
     runtime: r.runtime ?? '',
+    model: r.model ?? null,
+    executionSnapshot: parseExecutionSnapshot(r.snapshot_json),
     seq: r.seq,
     status: r.status,
     trigger: r.trigger,

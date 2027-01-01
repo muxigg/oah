@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, AtSign, ClipboardPlus, LoaderCircle, Send, Sparkles, UserPlus, X } from 'lucide-react';
+import { ArrowUpRight, AtSign, ClipboardPlus, LoaderCircle, Send, ShieldCheck, Sparkles, UserPlus, X } from 'lucide-react';
 import type { Agent, ConfirmationRequest, GroupMessage, PlanDraft, Task, WorkOrder } from '../../shared/types';
+import { SANDBOX_OPTIONS, TOOL_GROUP_OPTIONS } from '../../shared/policy';
 import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle, useGroupChat, useProjectBundle, useScheduling, useUsageReport } from '../data';
 import { useUi } from '../ui-context';
 import { roleForAgent } from '../lib/agents';
-import { formatCost, formatDate, timeAgo } from '../lib/format';
+import { formatCost, formatDate, runtimeModelLabel, timeAgo } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { FieldStamp } from '../components/FieldStamp';
 import { GroupPlan } from '../components/GroupPlan';
@@ -21,6 +22,11 @@ const TASK_STATUS: Record<string, string> = {
   done: '已完成',
   blocked: '卡住',
 };
+
+function executionTools(tools: string[]): string {
+  const labels = TOOL_GROUP_OPTIONS.filter((option) => tools.includes(option.value)).map((option) => option.label);
+  return labels.length ? labels.join('、') : '无工具';
+}
 
 interface SendMessageResult {
   message: GroupMessage;
@@ -300,6 +306,9 @@ export default function GroupRoom() {
     const authorRole = message.authorAgentId ? agents.find((agent) => agent.id === message.authorAgentId) : null;
     const authorRoleMeta = authorRole ? roleForAgent(authorRole, roles) : null;
     const linkedTask = message.kind === 'task_update' && message.taskId ? taskById.get(message.taskId) : null;
+    const execution = message.executionSnapshot;
+    const executionRuntime = execution ? bootstrap.data?.runtimes.find((item) => item.id === execution.profile.adapterId) : undefined;
+    const executionModel = runtimeModelLabel(executionRuntime, execution?.profile.effectiveModel);
     return (
       <div id={`message-${message.id}`} className={`group-message ${message.authorType === 'keeper' ? 'from-keeper' : message.authorType === 'agent' ? 'from-agent' : 'from-system'} ${message.kind === 'task' ? 'is-task' : ''} ${message.kind === 'task_update' ? 'is-task-update' : ''}`}>
         {message.authorType === 'agent' && authorRoleMeta ? (
@@ -318,6 +327,14 @@ export default function GroupRoom() {
               {original.authorName} · {original.body.slice(0,80)}</button>}
             {message.planOnly && <small>先看计划 · </small>}<span>{message.body}</span>
           </div>
+          {execution ? (
+            <div className="group-message-execution" title={execution.permissions.adapterPolicy}>
+              <ShieldCheck size={11} />
+              <span>{execution.profile.id ? `${execution.profile.name || '未命名配置'}${execution.profile.revision ? ` · v${execution.profile.revision}` : ''}` : '未绑定 Agent 配置'}</span>
+              <span>{executionRuntime?.label || execution.profile.adapterId}{executionModel ? ` · ${executionModel}` : ''}</span>
+              <span>{executionTools(execution.permissions.allowedTools)} · {SANDBOX_OPTIONS.find((option) => option.value === execution.permissions.sandboxMode)?.label || execution.permissions.sandboxMode}</span>
+            </div>
+          ) : null}
           {message.kind === 'task' && message.taskId ? <TaskCardInline taskId={message.taskId} /> : null}
           {linkedTask ? <Link to={`/tasks/${linkedTask.id}`} className="group-message-task-link">查看 {linkedTask.code} 任务 →</Link> : null}
         </div>

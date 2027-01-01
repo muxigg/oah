@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Agent, Project, Role, Run, RunStatus, Task } from '../shared/types';
+import { executionScopesMatch } from '../shared/execution-snapshot';
+import { captureExecutionSnapshot } from './executionSnapshots';
 import type { DB } from './db';
 import {
   addActivity,
@@ -23,7 +25,7 @@ import { runtimeMeta, startAgentRun, type AgentRunHandle, type AgentRunOutcome }
 import { maxConcurrent, port, runTimeoutMs } from './config';
 import { ensureWorktreeSandboxAcl } from './windowsAcl';
 import { ensureWorkOrderWorkspace, getWorkOrder, isVerifier, reviewVerdict } from './workOrders';
-import { resolveAgentForRun } from './runtimeProfiles';
+import { resolveAgentForRunSnapshot } from './runtimeProfiles';
 
 export type Publish = (reason: string, payload?: Record<string, unknown>) => void;
 
@@ -200,7 +202,9 @@ export class RunManager {
     let agent = getAgent(this.db, assigneeId);
     if (!agent) throw new HttpError(409, '任务指定的同事已经不在了。');
     if (agent.retiredAt) throw new HttpError(409, '这位同事已经离开林地，不能再开工。请先把任务改派给在岗同事。');
-    agent = resolveAgentForRun(this.db, agent);
+    const resolvedAgent = resolveAgentForRunSnapshot(this.db, agent);
+    agent = resolvedAgent.agent;
+    const runProfile = resolvedAgent.profile;
     const role = getRole(this.db, agent.roleId);
     if (!role) throw new HttpError(409, '找不到这位同事的岗位说明。');
     if (kind !== 'feedback' && task.dependsOn.length > 0) {
@@ -272,8 +276,12 @@ export class RunManager {
       }
     }
 
+    const stamp = nowIso();
+    const snapshot = captureExecutionSnapshot(agent, role, runProfile, stamp);
     const supportsResume = Boolean(runtimeMeta(agent.runtime)?.supportsResume);
-    const willResume = Boolean(previousRun?.sessionId && previousRun.runtime === agent.runtime && supportsResume);
+    // Only continue a session when the saved scope matches this exact run.
+    // Missing snapshots (older records) are treated as unverifiable.
+    const willResume = Boolean(previousRun?.sessionId && supportsResume && executionScopesMatch(previousRun.executionSnapshot, snapshot));
     const prompt = buildRunPrompt({
       task,
       role,
@@ -292,13 +300,16 @@ export class RunManager {
 
     const seq = (previousRun?.seq ?? 0) + 1;
     const runId = randomUUID();
-    const stamp = nowIso();
     this.db
       .prepare(
-        `INSERT INTO runs (id, task_id, agent_id, runtime, seq, status, trigger, prompt, feedback, created_at)
-         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, task_id, agent_id, runtime, model, profile_id, profile_revision, snapshot_json, seq, status, trigger, prompt, feedback, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
       )
-      .run(runId, task.id, agent.id, agent.runtime, seq, kind, prompt, kind === 'feedback' ? feedbackText.trim() : '', stamp);
+      .run(
+        runId, task.id, agent.id, agent.runtime, snapshot.profile.effectiveModel,
+        snapshot.profile.id, snapshot.profile.revision, JSON.stringify(snapshot),
+        seq, kind, prompt, kind === 'feedback' ? feedbackText.trim() : '', stamp,
+      );
     const run = getRun(this.db, runId)!;
     this.db
       .prepare("UPDATE tasks SET status = 'in_progress', pending_feedback = NULL, acceptance_checks = '[]', updated_at = ? WHERE id = ?")

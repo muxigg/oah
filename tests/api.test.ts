@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,6 +195,11 @@ test('完整任务流', async () => {
   assert.equal(finished.runs.length, 1);
   assert.equal(finished.runs[0].status, 'succeeded');
   assert.equal(finished.runs[0].runtime, 'demo');
+  assert.equal(finished.runs[0].executionSnapshot.profile.id, null, 'an unbound legacy-style agent still gets a run snapshot');
+  assert.equal(finished.runs[0].executionSnapshot.profile.adapterId, 'demo');
+  assert.equal(finished.runs[0].executionSnapshot.permissions.roleId, beaver.id);
+  assert.deepEqual(finished.runs[0].executionSnapshot.permissions.allowedTools, beaver.allowedTools);
+  assert.match(finished.runs[0].executionSnapshot.permissions.adapterPolicy, /彩排模式/);
   assert.match(finished.runs[0].summary, /彩排交付完成/);
   assert.ok(finished.runs[0].events.length >= 3);
   assert.ok(finished.runs[0].events.some((e: any) => e.kind === 'tool'));
@@ -1275,10 +1281,114 @@ test('Agent 配置可以新增、改模型并绑定同事，运行时使用绑�
     const detail = await api('GET', `/api/tasks/${demoTask.id}`);
     return detail.task.status === 'awaiting_review' ? detail : null;
   });
+  const demoDetail = await api('GET', `/api/tasks/${demoTask.id}`);
+  assert.equal(demoDetail.runs[0].executionSnapshot.profile.id, demoProfile.id);
+  assert.equal(demoDetail.runs[0].executionSnapshot.profile.revision, 1);
+  assert.equal(demoDetail.runs[0].executionSnapshot.profile.adapterId, 'demo');
+  assert.equal(demoDetail.runs[0].executionSnapshot.profile.name, '彩排专用');
   await api('POST', `/api/tasks/${demoTask.id}/approve`, {});
   const reassigned = await api('PATCH', `/api/agents/${bound.id}`, { profileId: null, runtime: 'demo' });
   assert.equal(reassigned.defaultProfileId, null);
   assert.equal(reassigned.runtime, 'demo');
   listed = await api('GET', '/api/runtime-profiles');
   assert.equal(listed.find((item: any) => item.id === profile.id).agentCount, 0);
+});
+
+test('运行快照固定配置版本与实际模型，修改配置后旧账单仍按原模型归属', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: null, budgetTokens: null, budgetCostUsd: null });
+  const models: string[] = [];
+  const remote = http.createServer((req, res) => {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body);
+        models.push(String(parsed.model));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: `snapshot reply for ${parsed.model}` } }] }));
+      } catch (error) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: String(error) }));
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    remote.once('error', reject);
+    remote.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = remote.address();
+  const remotePort = typeof address === 'object' && address ? address.port : 0;
+  try {
+    const profile = await api('POST', '/api/runtime-profiles', {
+      name: '账单快照接口',
+      adapterId: 'http-chat',
+      model: 'model-a',
+      settings: { endpoint: `http://127.0.0.1:${remotePort}/v1/chat/completions` },
+    }, 201);
+    const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+      roleId: beaver.id,
+      name: '快照账单同事',
+      profileId: profile.id,
+    }, 201);
+    const firstTask = await api('POST', `/api/projects/${project.id}/tasks`, {
+      title: '快照第一轮账单',
+      assigneeAgentId: agent.id,
+    }, 201);
+    await api('POST', `/api/tasks/${firstTask.id}/start`, {}, 202);
+    await waitFor('第一轮快照任务完成', async () => {
+      const detail = await api('GET', `/api/tasks/${firstTask.id}`);
+      return detail.task.status === 'awaiting_review' ? detail : null;
+    });
+    await api('POST', `/api/tasks/${firstTask.id}/approve`, {});
+    const firstDetail = await api('GET', `/api/tasks/${firstTask.id}`);
+    const firstRun = firstDetail.runs[0];
+    assert.equal(firstRun.model, 'model-a');
+    assert.equal(firstRun.executionSnapshot.profile.id, profile.id);
+    assert.equal(firstRun.executionSnapshot.profile.revision, 1);
+    assert.equal(firstRun.executionSnapshot.profile.adapterId, 'http-chat');
+    assert.equal(firstRun.executionSnapshot.profile.effectiveModel, 'model-a');
+    assert.equal(firstRun.executionSnapshot.permissions.roleId, beaver.id);
+    assert.equal(firstRun.executionSnapshot.permissions.roleTitle, beaver.title);
+    assert.deepEqual(firstRun.executionSnapshot.permissions.allowedTools, beaver.allowedTools);
+    assert.equal(firstRun.executionSnapshot.permissions.sandboxMode, beaver.sandboxMode);
+    assert.match(firstRun.executionSnapshot.permissions.adapterPolicy, /只发送对话文本/);
+
+    const edited = await api('PATCH', `/api/runtime-profiles/${profile.id}`, { model: 'model-b' });
+    assert.equal(edited.revision, 2);
+    const afterEdit = await api('GET', `/api/tasks/${firstTask.id}`);
+    assert.deepEqual(afterEdit.runs[0].executionSnapshot, firstRun.executionSnapshot, 'editing the profile leaves the previous run snapshot intact');
+
+    const secondTask = await api('POST', `/api/projects/${project.id}/tasks`, {
+      title: '快照第二轮账单',
+      assigneeAgentId: agent.id,
+    }, 201);
+    await api('POST', `/api/tasks/${secondTask.id}/start`, {}, 202);
+    await waitFor('第二轮快照任务完成', async () => {
+      const detail = await api('GET', `/api/tasks/${secondTask.id}`);
+      return detail.task.status === 'awaiting_review' ? detail : null;
+    });
+    await api('POST', `/api/tasks/${secondTask.id}/approve`, {});
+    const secondDetail = await api('GET', `/api/tasks/${secondTask.id}`);
+    const secondRun = secondDetail.runs[0];
+    assert.equal(secondRun.model, 'model-b');
+    assert.equal(secondRun.executionSnapshot.profile.revision, 2);
+    assert.equal(secondRun.executionSnapshot.profile.effectiveModel, 'model-b');
+
+    const usage = await api('GET', `/api/projects/${project.id}/usage`);
+    assert.equal(usage.recentRuns.find((run: any) => run.id === firstRun.id)?.model, 'model-a');
+    assert.equal(usage.recentRuns.find((run: any) => run.id === secondRun.id)?.model, 'model-b');
+    assert.ok(usage.byModel.some((item: any) => item.key === 'http-chat:model-a' && item.runs >= 1));
+    assert.ok(usage.byModel.some((item: any) => item.key === 'http-chat:model-b' && item.runs >= 1));
+    assert.deepEqual(models.slice(-2), ['model-a', 'model-b'], 'the adapter received the model recorded in each run snapshot');
+  } finally {
+    await new Promise<void>((resolve) => remote.close(() => resolve()));
+  }
 });

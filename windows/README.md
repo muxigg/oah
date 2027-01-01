@@ -20,6 +20,8 @@
 - 通用协议：`cli-stdio`（提示词经 stdin → stdout 交付）和 `http-chat`（OpenAI 兼容 chat/completions，可选环境变量 Bearer key），在 Agent 配置中填写命令/接口地址
 - 每份 Agent 配置可独立「测试连接」：内置方式重新探测；CLI 检查可执行程序与 `--version`；HTTP 用一次最小兼容请求验证地址与 Bearer 环境变量
 - 任务与群聊运行时按同事绑定的 Agent 配置解析实际运行方式与模型；旧版直接填运行方式的同事继续兼容
+- 不可变运行快照：任务与群聊在启动时固定 Agent 配置 ID/版本、适配器、配置模型、实际模型、岗位权限和适配器实际权限；快照不复制配置 settings 或凭据，数据库触发器禁止改写
+- 运行快照用于会话续接与账单归属：配置版本、有效模型、岗位更新时间或适配器权限策略变化后不会续接旧会话；任务运行卡和群聊回复显示当时的配置与权限
 
 完整规划见 [桌面版设计稿](../docs/desktop/README.md)。
 
@@ -95,14 +97,14 @@ x-woodland-desktop-token: <本次启动令牌>
 - 单独从 `windows/engine` 启动打包后的服务：无令牌 401、正确令牌 200，静态页面可加载
 - `release/win-unpacked/Woodland.exe`：窗口加载、`window.woodlandDesktop`、`/api/health`、`/api/bootstrap`、EventSource 鉴权均通过
 - `release/Woodland-Portable-0.1.0.exe`：实际解包启动后连接窗口，确认界面、API、临时数据目录正常，关闭窗口后进程退出
-- 原 Web 测试：`pnpm test` 56/56、`pnpm test:ui` 通过
+- 原 Web 测试：`pnpm test` 59/59、`pnpm test:ui` 通过
 
 ## 尚未完成（下一批）
 
 当前是桌面壳第一里程碑，不是完整的设计稿交付：
 
 - 外部插件自动发现、ACP 协议、配置模板导入导出
-- 不可变运行快照（在运行记录中固定配置版本与权限审计）、本地凭据安全存储
+- 本地凭据安全存储
 - 托盘常驻、关闭确认、后台继续任务、自动更新
 - 首次启动向导、旧数据导入、依赖体检
 - 应用图标、代码签名、安装版（NSIS）、arm64

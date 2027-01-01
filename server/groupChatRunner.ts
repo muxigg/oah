@@ -12,7 +12,8 @@ import { startAgentRun, type AgentRunOutcome } from './runtimes';
 import type { AgentToolContext } from './runner';
 import { getBranchSha, getTaskDiff, integrationFiles } from './git';
 import { getMonthlyBudgetState } from './scheduler';
-import { resolveAgentForRun } from './runtimeProfiles';
+import { captureExecutionSnapshot } from './executionSnapshots';
+import { resolveAgentForRunSnapshot } from './runtimeProfiles';
 
 type Publish = (event: string, payload: Record<string, unknown>) => void;
 
@@ -223,7 +224,9 @@ export class CoordinatorChat {
       const project = getProject(this.db, turn.project_id);
       const role = agent ? getRole(this.db, agent.roleId) : null;
       if (!agent || !project || !role || agent.retiredAt) throw new Error(kind === 'review' ? '协调者已经不在岗，无法内审。' : '协调者已经不在岗，无法回复群聊。');
-      agent = resolveAgentForRun(this.db, agent);
+      const resolvedAgent = resolveAgentForRunSnapshot(this.db, agent);
+      agent = resolvedAgent.agent;
+      const runProfile = resolvedAgent.profile;
 
       const trigger = turn.trigger_message_id ? getGroupMessage(this.db, turn.trigger_message_id) : null;
       const allAgents = listActiveAgents(this.db, project.id);
@@ -295,8 +298,12 @@ export class CoordinatorChat {
       const budget = getMonthlyBudgetState(this.db,project,new Date());
       if (budget.blocked) throw new Error(budget.message);
       const stamp = nowIso();
-      this.db.prepare("UPDATE chat_turns SET status='running',started_at=?,subject_sha=?,runtime=?,model=? WHERE id=?")
-        .run(stamp,turn.subject_sha,agent.runtime,agent.model,turn.id);
+      const runtimeRole = kind === 'peer' || kind === 'delivery' || kind === 'blocker'
+        ? { ...role, allowedTools: [], sandboxMode: 'read-only' as const }
+        : role;
+      const snapshot = captureExecutionSnapshot(agent, runtimeRole, runProfile, stamp);
+      this.db.prepare("UPDATE chat_turns SET status='running',started_at=?,subject_sha=?,runtime=?,model=?,profile_id=?,profile_revision=?,snapshot_json=? WHERE id=?")
+        .run(stamp, turn.subject_sha, agent.runtime, snapshot.profile.effectiveModel, snapshot.profile.id, snapshot.profile.revision, JSON.stringify(snapshot), turn.id);
       const chatDir = path.join(this.dataDir, 'group-chat', project.id);
       fs.mkdirSync(chatDir, { recursive: true });
       const task: Task = {
@@ -327,6 +334,8 @@ export class CoordinatorChat {
         taskId: task.id,
         agentId: agent.id,
         runtime: agent.runtime,
+        model: snapshot.profile.effectiveModel,
+        executionSnapshot: snapshot,
         seq: 1,
         status: 'running',
         trigger: 'dispatch',
@@ -360,7 +369,7 @@ export class CoordinatorChat {
       const handle = startAgentRun({
         run,
         task,
-        role: kind === 'peer' || kind === 'delivery' || kind === 'blocker' ? { ...role, allowedTools: [], sandboxMode: 'read-only' } : role,
+        role: runtimeRole,
         agent,
         project,
         cwd: chatDir,
