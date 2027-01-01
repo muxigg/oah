@@ -222,6 +222,7 @@ export interface AgentRunContext {
   resumeSessionId: string | null;
   env: Record<string, string>;
   profileSettings?: RuntimeProfileSettings;
+  profileCredentials?: { apiKey?: string };
   onEvent(kind: EventKind, title: string, text: string, metadata?: unknown): void;
   onSession(sessionId: string): void;
 }
@@ -273,7 +274,7 @@ function startHttpChat(ctx: AgentRunContext): AgentRunHandle {
   const settings = ctx.profileSettings;
   if (!settings?.endpoint) return { cancel: () => {}, promise: Promise.resolve(makeFailure('HTTP 配置缺少接口地址。')) };
   const controller = new AbortController();
-  const apiKey = settings.apiKeyEnv ? process.env[settings.apiKeyEnv] : '';
+  const apiKey = ctx.profileCredentials?.apiKey || (settings.apiKeyEnv ? process.env[settings.apiKeyEnv] : '');
   const promise = (async (): Promise<AgentRunOutcome> => {
     if (settings.apiKeyEnv && !apiKey) return makeFailure(`没有找到环境变量 ${settings.apiKeyEnv} 中的 API Key。`);
     try {

@@ -233,11 +233,16 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             ? { endpoint: endpoint.trim(), ...(apiKeyEnv.trim() ? { apiKeyEnv: apiKeyEnv.trim() } : {}) }
             : {},
       };
+      const clearsSavedKey = Boolean(
+        existing?.credentials?.some((credential) => credential.kind === 'apiKey')
+        && (adapterId !== 'http-chat' || (existing.settings.endpoint || '') !== endpoint.trim()),
+      );
       if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
       else await api('POST', '/api/runtime-profiles', payload);
       await queryClient.invalidateQueries();
       closeDialog();
-      toast(profileId ? `Agent 配置「${payload.name}」已经更新，新的一轮工作会使用新设置。` : `Agent 配置「${payload.name}」已经创建。`);
+      const message = profileId ? `Agent 配置「${payload.name}」已经更新，新的一轮工作会使用新设置。` : `Agent 配置「${payload.name}」已经创建。`;
+      toast(clearsSavedKey ? `${message} 旧的本机 API Key 已清除，请重新设置凭据。` : message);
     });
   }
 
@@ -298,7 +303,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             <label className="field">
               <span className="field-label">API Key 环境变量名 <em>选填</em></span>
               <input className="field-input" value={apiKeyEnv} onChange={(event) => setApiKeyEnv(event.target.value)} placeholder="例如：MY_CHAT_API_KEY" spellCheck={false} />
-              <span className="field-hint">只保存环境变量名，不保存 Key 本身。启动林地的环境里设置这个变量后，会以 Bearer 方式发送。</span>
+              <span className="field-hint">只保存环境变量名，不保存 Key 本身。若另外保存了本机 API Key，会优先使用已保存的 Key；修改接口地址或运行方式会清除旧的本机 Key。</span>
             </label>
           </>
         ) : null}
@@ -460,11 +465,13 @@ function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
   async function rollback(revision: number) {
     if (!window.confirm(`恢复到 v${revision}？这会生成一个新的版本，不会改写历史。`)) return;
     setBusyRevision(revision);
+    const hadStoredKey = Boolean(profile?.credentials?.some((credential) => credential.kind === 'apiKey'));
     try {
       const restored = await api<RuntimeProfile>('POST', `/api/runtime-profiles/${profileId}/rollback`, { revision });
       await queryClient.invalidateQueries();
       await load();
-      toast(`已经将 v${revision} 的内容恢复为当前配置，并生成新版本 v${restored.revision}。`);
+      const keyCleared = hadStoredKey && !restored.credentials.some((credential) => credential.kind === 'apiKey');
+      toast(`已经将 v${revision} 的内容恢复为当前配置，并生成新版本 v${restored.revision}。${keyCleared ? '接口地址已变化，旧的本机 API Key 已清除。' : ''}`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -473,7 +480,7 @@ function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
   }
 
   return (
-    <Modal title={`${profile?.name || 'Agent 配置'} · 版本历史`} eyebrow="PROFILE HISTORY" description="每次创建、修改或启停都会留下快照。恢复旧版本会追加一个新版本，不会删除已有的历史。" onClose={closeDialog} width="md">
+    <Modal title={`${profile?.name || 'Agent 配置'} · 版本历史`} eyebrow="PROFILE HISTORY" description="每次创建、修改或启停都会留下快照。恢复旧版本会追加一个新版本，不会删除已有的历史。API Key 独立加密保存，不随历史查看或恢复。" onClose={closeDialog} width="md">
       {error ? <FormError message={error} /> : null}
       {!versions ? <p className="modal-loading">正在读取版本历史…</p> : (
         <div className="profile-history-list">
@@ -498,6 +505,107 @@ function RuntimeProfileHistoryDialog({ profileId }: { profileId: string }) {
         </div>
       )}
       <div className="modal-actions"><button type="button" className="btn btn-quiet" onClick={closeDialog}>关闭</button></div>
+    </Modal>
+  );
+}
+
+function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
+  const bootstrap = useBootstrap();
+  const queryClient = useQueryClient();
+  const { closeDialog, toast } = useUi();
+  const profile = bootstrap.data?.runtimeProfiles.find((item) => item.id === profileId);
+  const saved = profile?.credentials?.find((credential) => credential.kind === 'apiKey');
+  const [apiKey, setApiKey] = useState('');
+  const { pending, error, run } = useSubmit();
+
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
+    if (!apiKey.trim()) return;
+    await run(async () => {
+      await api('PUT', `/api/runtime-profiles/${profileId}/credentials/apiKey`, { value: apiKey });
+      await queryClient.invalidateQueries();
+      setApiKey('');
+      closeDialog();
+      toast(`已为「${profile?.name || 'Agent 配置'}」加密保存 API Key，后续运行和测试连接会优先使用它。`);
+    });
+  }
+
+  async function handleClear() {
+    if (!window.confirm('清除已保存的 API Key？如果配置了环境变量，之后会回退使用环境变量。')) return;
+    await run(async () => {
+      await api('DELETE', `/api/runtime-profiles/${profileId}/credentials/apiKey`);
+      await queryClient.invalidateQueries();
+      closeDialog();
+      toast(`已清除「${profile?.name || 'Agent 配置'}」保存的本机 API Key。`);
+    });
+  }
+
+  if (!profile) {
+    return (
+      <Modal title="本机 API Key" onClose={closeDialog} width="sm">
+        <p className="modal-loading">正在打开凭据…</p>
+      </Modal>
+    );
+  }
+
+  if (profile.adapterId !== 'http-chat') {
+    return (
+      <Modal title={`${profile.name} · 本机 API Key`} onClose={closeDialog} width="sm">
+        <FormError message="只有 HTTP Chat 配置支持保存本机 API Key。" />
+        <div className="modal-actions"><button type="button" className="btn btn-quiet" onClick={closeDialog}>关闭</button></div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title={`${profile.name} · 本机 API Key`}
+      eyebrow="LOCAL CREDENTIAL"
+      description="API Key 使用 Windows DPAPI 以当前 Windows 用户范围加密保存。它不会进入配置版本历史、运行快照或任务日志，但不能抵御以同一用户身份运行的恶意程序。"
+      onClose={closeDialog}
+      width="sm"
+    >
+      <form className="form-stack" onSubmit={handleSave}>
+        {saved ? (
+          <div className="form-callout form-callout-quiet">
+            <ShieldCheck size={18} />
+            <p><strong>已加密保存</strong><br />更新于 {new Date(saved.updatedAt).toLocaleString('zh-CN')}。已保存的 Key 优先于配置里的环境变量。</p>
+          </div>
+        ) : (
+          <div className="form-callout form-callout-quiet">
+            <ShieldCheck size={18} />
+            <p><strong>尚未保存本机 Key</strong><br />{profile.settings.apiKeyEnv ? `当前会回退使用环境变量 ${profile.settings.apiKeyEnv}。` : '如果目标服务不需要认证，也可以不保存。'}</p>
+          </div>
+        )}
+        <label className="field">
+          <span className="field-label">API Key</span>
+          <input
+            className="field-input"
+            type="password"
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            placeholder={saved ? '输入新的 API Key 以替换旧 Key' : '输入 API Key'}
+            autoComplete="new-password"
+            spellCheck={false}
+            maxLength={8192}
+            autoFocus
+          />
+          <span className="field-hint">只保存在本机，不会显示在配置、版本历史或界面卡片中。若接口地址或运行方式改变，旧 Key 会自动清除。</span>
+        </label>
+        <FormError message={error} />
+        <div className="modal-actions">
+          {saved ? (
+            <button type="button" className="btn btn-danger" disabled={pending} onClick={() => void handleClear()}>
+              <Trash2 size={15} /> 清除已保存的 Key
+            </button>
+          ) : null}
+          <button type="button" className="btn btn-quiet" onClick={closeDialog}>取消</button>
+          <button type="submit" className="btn btn-primary" disabled={pending || !apiKey.trim()}>
+            {pending ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />}
+            {saved ? '替换并加密保存' : '加密保存'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -1605,6 +1713,8 @@ export function DialogHost() {
       return <AgentProfileDialog key={`agent-profile-${dialog.profileId || 'new'}`} profileId={dialog.profileId} />;
     case 'runtime-profile-history':
       return <RuntimeProfileHistoryDialog key={`history-${dialog.profileId}`} profileId={dialog.profileId} />;
+    case 'runtime-profile-credential':
+      return <RuntimeProfileCredentialDialog key={`credential-${dialog.profileId}`} profileId={dialog.profileId} />;
     case 'new-task':
       return <TaskDialog key={`task-${dialog.assigneeId || 'any'}`} initialAssigneeId={dialog.assigneeId} />;
     case 'edit-task':

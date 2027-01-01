@@ -1076,6 +1076,24 @@
   font-size: 10px;
 }
 
+.agent-profile-credential {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.agent-profile-credential svg {
+  flex: 0 0 auto;
+}
+
+.agent-profile-credential.is-saved {
+  color: var(--moss);
+}
+
 .agent-profile-probe {
   margin: 0;
   font-size: 10px;

@@ -377,6 +377,7 @@ export class CoordinatorChat {
         resumeSessionId: null,
         env,
         profileSettings: agent.profileSettings,
+        profileCredentials: resolvedAgent.credentials,
         onEvent: () => {},
         onSession: (sessionId) => {
           this.db.prepare('UPDATE chat_turns SET session_id = ? WHERE id = ?').run(sessionId, turn.id);

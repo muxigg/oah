@@ -7,6 +7,7 @@ export type DialogState =
   | { type: 'hire'; roleId?: string; runtimeId?: RuntimeId; invite?: boolean; profileId?: string }
   | { type: 'agent-profile'; profileId?: string }
   | { type: 'runtime-profile-history'; profileId: string }
+  | { type: 'runtime-profile-credential'; profileId: string }
   | { type: 'add-project' }
   | { type: 'delete-project'; projectId: string }
   | { type: 'edit-role'; roleId: string }

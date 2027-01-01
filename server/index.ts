@@ -32,6 +32,7 @@ import { HttpError } from './errors';
 import { getTaskDiff, validateRepo } from './git';
 import { RunManager } from './runner';
 import { probeRuntimes, runtimeMeta } from './runtimes';
+import { deleteRuntimeCredential, getRuntimeCredential, setRuntimeCredential } from './credentialVault';
 import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
@@ -199,6 +200,10 @@ const runtimeProfileSchema = z.object({
   settings: z.unknown().optional(),
 });
 
+const runtimeCredentialSchema = z.object({
+  value: z.string().trim().min(1, '请输入 API Key').max(8192, 'API Key 不能超过 8192 个字符'),
+});
+
 app.get('/api/runtime-profiles', (_req, res) => {
   res.json(listRuntimeProfiles(db));
 });
@@ -211,6 +216,24 @@ app.post('/api/runtime-profiles', (req, res) => {
 app.patch('/api/runtime-profiles/:id', (req, res) => {
   const body = parse(runtimeProfileSchema.partial(), req.body);
   res.json(updateRuntimeProfile(db, req.params.id, body));
+});
+
+app.put('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
+  const profile = getRuntimeProfile(db, req.params.id);
+  if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  if (req.params.kind !== 'apiKey') throw new HttpError(400, '不支持的凭据类型。');
+  if (profile.adapterId !== 'http-chat') throw new HttpError(400, '只有 HTTP Chat 配置支持保存本机 API Key。');
+  const body = parse(runtimeCredentialSchema, req.body ?? {});
+  setRuntimeCredential(db, profile.id, 'apiKey', body.value);
+  res.json(getRuntimeProfile(db, profile.id));
+});
+
+app.delete('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
+  const profile = getRuntimeProfile(db, req.params.id);
+  if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  if (req.params.kind !== 'apiKey') throw new HttpError(400, '不支持的凭据类型。');
+  deleteRuntimeCredential(db, profile.id, 'apiKey');
+  res.json(getRuntimeProfile(db, profile.id));
 });
 
 app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
@@ -235,7 +258,14 @@ app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
       res.json({ ok: false, statusLabel: '缺少接口地址', detail: '请先填写 OpenAI 兼容的 chat/completions 地址。' });
       return;
     }
-    const apiKey = profile.settings.apiKeyEnv ? process.env[profile.settings.apiKeyEnv] : '';
+    let storedApiKey: string | null = null;
+    try {
+      storedApiKey = getRuntimeCredential(db, profile.id, 'apiKey');
+    } catch (error) {
+      res.json({ ok: false, statusLabel: '保存的 API Key 无法读取', detail: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    const apiKey = storedApiKey || (profile.settings.apiKeyEnv ? process.env[profile.settings.apiKeyEnv] : '');
     if (profile.settings.apiKeyEnv && !apiKey) {
       res.json({ ok: false, statusLabel: '缺少 API Key 环境变量', detail: `没有找到环境变量 ${profile.settings.apiKeyEnv}。` });
       return;

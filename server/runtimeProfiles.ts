@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileSettings, RuntimeProfileVersion } from '../shared/types';
+import type { Agent, RuntimeId, RuntimeProfile, RuntimeProfileCredential, RuntimeProfileSettings, RuntimeProfileVersion } from '../shared/types';
+import { deleteRuntimeCredential, getRuntimeCredential, listRuntimeProfileCredentials } from './credentialVault';
 import { nowIso, type DB } from './db';
 import { HttpError } from './errors';
 import { runtimeMeta } from './runtimes';
@@ -8,7 +9,7 @@ const PROFILE_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM agents a WHERE a.default_profile_id = p.id) AS agent_count
   FROM runtime_profiles p`;
 
-function mapProfile(row: any): RuntimeProfile {
+function mapProfile(row: any, credentials: RuntimeProfileCredential[] = []): RuntimeProfile {
   let settings: RuntimeProfileSettings = {};
   try {
     const parsed = JSON.parse(row.config_json || '{}');
@@ -20,6 +21,7 @@ function mapProfile(row: any): RuntimeProfile {
     adapterId: row.adapter_id as RuntimeId,
     model: row.model ?? null,
     settings,
+    credentials,
     enabled: Boolean(row.enabled),
     revision: Number(row.revision) || 1,
     createdAt: row.created_at,
@@ -60,12 +62,13 @@ export function listRuntimeProfileVersions(db: DB, profileId: string): RuntimePr
 }
 
 export function listRuntimeProfiles(db: DB): RuntimeProfile[] {
-  return (db.prepare(`${PROFILE_SELECT} ORDER BY p.created_at ASC, p.rowid ASC`).all() as any[]).map(mapProfile);
+  return (db.prepare(`${PROFILE_SELECT} ORDER BY p.created_at ASC, p.rowid ASC`).all() as any[])
+    .map((row) => mapProfile(row, listRuntimeProfileCredentials(db, row.id)));
 }
 
 export function getRuntimeProfile(db: DB, id: string): RuntimeProfile | null {
   const row = db.prepare(`${PROFILE_SELECT} WHERE p.id = ?`).get(id) as any;
-  return row ? mapProfile(row) : null;
+  return row ? mapProfile(row, listRuntimeProfileCredentials(db, row.id)) : null;
 }
 
 function checkedAdapter(adapterId: string): RuntimeId {
@@ -157,6 +160,11 @@ export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeP
     // Keep the legacy display fields on assigned agents in sync. The source of
     // truth for their next run remains the profile.
     db.prepare('UPDATE agents SET runtime = ?, model = ? WHERE default_profile_id = ?').run(adapterId, model, id);
+    // A stored key is only valid for the endpoint it was entered for. Changing
+    // the adapter or endpoint must not silently forward that key elsewhere.
+    if (existing.adapterId === 'http-chat' && (adapterId !== 'http-chat' || (settings.endpoint || '') !== (existing.settings.endpoint || ''))) {
+      deleteRuntimeCredential(db, id, 'apiKey');
+    }
     snapshotProfile(db, id);
     db.exec('COMMIT');
   } catch (error) {
@@ -182,17 +190,24 @@ export function restoreRuntimeProfileVersion(db: DB, id: string, revision: numbe
 export interface ResolvedAgentForRun {
   agent: Agent;
   profile: RuntimeProfile | null;
+  credentials: { apiKey?: string };
 }
 
 export function resolveAgentForRunSnapshot(db: DB, agent: Agent): ResolvedAgentForRun {
-  if (!agent.defaultProfileId) return { agent, profile: null };
+  if (!agent.defaultProfileId) return { agent, profile: null, credentials: {} };
   const profile = getRuntimeProfile(db, agent.defaultProfileId);
   if (!profile) throw new HttpError(409, '这位同事使用的 Agent 配置已经不存在了，请重新选择配置。');
   if (!profile.enabled) throw new HttpError(409, `Agent 配置「${profile.name}」已停用，请先启用或换一个配置。`);
   if (!runtimeMeta(profile.adapterId)) throw new HttpError(409, `Agent 配置「${profile.name}」的运行方式不可用。`);
+  const credentials: { apiKey?: string } = {};
+  if (profile.adapterId === 'http-chat') {
+    const apiKey = getRuntimeCredential(db, profile.id, 'apiKey');
+    if (apiKey) credentials.apiKey = apiKey;
+  }
   return {
     agent: { ...agent, runtime: profile.adapterId, model: profile.model, profileSettings: profile.settings },
     profile,
+    credentials,
   };
 }
 

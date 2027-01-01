@@ -352,7 +352,7 @@ export class RunManager {
     };
     this.active.set(runId, active);
     this.publish('run.started', { taskId: task.id, agentId: agent.id, runId });
-    void this.execute(active, task, agent, role, project, run, willResume ? previousRun?.sessionId ?? null : null);
+    void this.execute(active, task, agent, role, project, run, willResume ? previousRun?.sessionId ?? null : null, resolvedAgent.credentials);
     return run;
   }
 
@@ -369,6 +369,7 @@ export class RunManager {
     project: Project,
     run: Run,
     resumeSessionId: string | null,
+    profileCredentials: { apiKey?: string },
   ): Promise<void> {
     const startStamp = nowIso();
     active.startedAtMs = Date.now();
@@ -402,6 +403,7 @@ export class RunManager {
         resumeSessionId,
         env: agentEnv,
         profileSettings: agent.profileSettings,
+        profileCredentials,
         onEvent: (kind, title, text, metadata) => {
           addEvent(this.db, currentRun(), project.id, kind, title, text, metadata);
           if (kind === 'assistant' && text && this.active.has(run.id)) {

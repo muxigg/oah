@@ -443,6 +443,42 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(rolledBackProfile.enabled, false);
     await historyDialog.getByRole('button', { name: '关闭', exact: true }).click();
 
+    log('Agent credentials: save a DPAPI-protected key and clear it from the profile card');
+    const secretProfileResponse = await fetch(`${base}/api/runtime-profiles`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: '界面验收密钥配置',
+        adapterId: 'http-chat',
+        model: 'ui-secret-model',
+        settings: { endpoint: 'https://example.com/v1/chat/completions' },
+      }),
+    });
+    assert.equal(secretProfileResponse.status, 201);
+    const secretProfile = await secretProfileResponse.json();
+    await page.reload();
+    const secretCard = page.locator('.agent-profile-card').filter({ hasText: '界面验收密钥配置' });
+    await secretCard.waitFor();
+    assert.match(await secretCard.locator('.agent-profile-credential').innerText(), /未保存 API Key/);
+    await secretCard.getByRole('button', { name: '凭据' }).click();
+    const credentialDialog = page.getByRole('dialog');
+    await credentialDialog.getByLabel('API Key').fill('界面验收临时密钥');
+    await credentialDialog.getByRole('button', { name: '加密保存' }).click();
+    await credentialDialog.waitFor({ state: 'detached' });
+    await secretCard.locator('.agent-profile-credential.is-saved').waitFor();
+    assert.match(await secretCard.locator('.agent-profile-credential.is-saved').innerText(), /Windows DPAPI/);
+    const profilesWithSecret = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    const savedSecretProfile = profilesWithSecret.find((profile: any) => profile.id === secretProfile.id);
+    assert.equal(savedSecretProfile.credentials[0]?.kind, 'apiKey');
+    assert.equal(JSON.stringify(savedSecretProfile).includes('界面验收临时密钥'), false);
+    await secretCard.getByRole('button', { name: '凭据' }).click();
+    page.once('dialog', (dialog) => { void dialog.accept(); });
+    await page.getByRole('dialog').getByRole('button', { name: '清除已保存的 Key' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await secretCard.locator('.agent-profile-credential').filter({ hasText: '未保存 API Key' }).waitFor();
+    const profilesWithoutSecret = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    assert.deepEqual(profilesWithoutSecret.find((profile: any) => profile.id === secretProfile.id).credentials, []);
+
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);
     await page.waitForURL(`${base}/roles`);

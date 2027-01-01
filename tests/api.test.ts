@@ -1301,6 +1301,8 @@ test('运行快照固定配置版本与实际模型，修改配置后旧账单�
   await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
   await api('PATCH', `/api/projects/${project.id}/budget`, { budgetRuns: null, budgetTokens: null, budgetCostUsd: null });
   const models: string[] = [];
+  const authorizations: string[] = [];
+  const storedKey = 'woodland-http-stored-key-42';
   const remote = http.createServer((req, res) => {
     if (req.method !== 'POST') {
       res.writeHead(405).end();
@@ -1310,6 +1312,12 @@ test('运行快照固定配置版本与实际模型，修改配置后旧账单�
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       try {
+        authorizations.push(String(req.headers.authorization || ''));
+        if (req.headers.authorization !== `Bearer ${storedKey}`) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'missing stored credential' }));
+          return;
+        }
         const parsed = JSON.parse(body);
         models.push(String(parsed.model));
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -1333,6 +1341,17 @@ test('运行快照固定配置版本与实际模型，修改配置后旧账单�
       model: 'model-a',
       settings: { endpoint: `http://127.0.0.1:${remotePort}/v1/chat/completions` },
     }, 201);
+    const saved = await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/apiKey`, { value: storedKey });
+    assert.equal(saved.revision, 1, 'saving a credential must not change the configuration revision');
+    assert.equal(saved.credentials.length, 1);
+    assert.equal(saved.credentials[0].kind, 'apiKey');
+    assert.equal(JSON.stringify(saved).includes(storedKey), false, 'the credential value must never be returned by the API');
+    assert.equal(JSON.stringify(saved).includes('ciphertext'), false);
+    await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/apiKey`, { value: '   ' }, 400);
+    await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/notSupported`, { value: 'test' }, 400);
+    const probe = await api('POST', `/api/runtime-profiles/${profile.id}/probe`, {});
+    assert.equal(probe.ok, true);
+    assert.equal(authorizations.at(-1), `Bearer ${storedKey}`, 'connection checks use the stored DPAPI credential');
     const agent = await api('POST', `/api/projects/${project.id}/agents`, {
       roleId: beaver.id,
       name: '快照账单同事',
@@ -1388,6 +1407,22 @@ test('运行快照固定配置版本与实际模型，修改配置后旧账单�
     assert.ok(usage.byModel.some((item: any) => item.key === 'http-chat:model-a' && item.runs >= 1));
     assert.ok(usage.byModel.some((item: any) => item.key === 'http-chat:model-b' && item.runs >= 1));
     assert.deepEqual(models.slice(-2), ['model-a', 'model-b'], 'the adapter received the model recorded in each run snapshot');
+    assert.ok(authorizations.length >= 3, 'probe and both runs used the saved credential');
+    assert.ok(authorizations.every((value) => value === `Bearer ${storedKey}`), 'every request used the stored key and nothing else');
+
+    const moved = await api('PATCH', `/api/runtime-profiles/${profile.id}`, {
+      settings: { endpoint: `http://127.0.0.1:${remotePort}/v1/chat/completions?moved=1` },
+    });
+    assert.equal(moved.revision, 3);
+    assert.deepEqual(moved.credentials, [], 'changing the endpoint clears the key bound to the old endpoint');
+    await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/apiKey`, { value: 'temporary-second-key' });
+    const rolledBack = await api('POST', `/api/runtime-profiles/${profile.id}/rollback`, { revision: 1 });
+    assert.equal(rolledBack.revision, 4);
+    assert.equal(rolledBack.settings.endpoint, `http://127.0.0.1:${remotePort}/v1/chat/completions`);
+    assert.deepEqual(rolledBack.credentials, [], 'rolling back to the previous endpoint does not restore or forward the new key');
+    await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/apiKey`, { value: 'temporary-delete-key' });
+    const cleared = await api('DELETE', `/api/runtime-profiles/${profile.id}/credentials/apiKey`);
+    assert.deepEqual(cleared.credentials, []);
   } finally {
     await new Promise<void>((resolve) => remote.close(() => resolve()));
   }

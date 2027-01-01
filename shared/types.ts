@@ -9,6 +9,14 @@ export interface RuntimeProfileSettings {
   endpoint?: string;
   apiKeyEnv?: string;
 }
+
+export type RuntimeCredentialKind = 'apiKey';
+
+export interface RuntimeProfileCredential {
+  kind: RuntimeCredentialKind;
+  createdAt: string;
+  updatedAt: string;
+}
 export type TaskStatus = 'todo' | 'in_progress' | 'awaiting_review' | 'done' | 'blocked';
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type Priority = 'low' | 'normal' | 'high';
@@ -257,6 +265,7 @@ export interface RuntimeProfile {
   adapterId: RuntimeId;
   model: string | null;
   settings: RuntimeProfileSettings;
+  credentials: RuntimeProfileCredential[];
   enabled: boolean;
   revision: number;
   createdAt: string;

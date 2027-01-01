@@ -119,6 +119,16 @@ export function openDatabase(dir: string): DB {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS runtime_profile_credentials (
+      profile_id TEXT NOT NULL REFERENCES runtime_profiles(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      scheme TEXT NOT NULL,
+      ciphertext TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (profile_id, kind)
+    );
+
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
