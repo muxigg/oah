@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, CheckCircle2, History, KeyRound, LoaderCircle, Pencil, Plug, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { RuntimeId, RuntimeInfo, RuntimeProfile } from '../../shared/types';
 import { api, errorMessage } from '../api';
-import { refreshRuntimes, useBootstrap, useDocumentTitle } from '../data';
+import { useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
 
 const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩', 'cli-stdio': 'CLI', 'http-chat': 'API' };
@@ -26,16 +26,22 @@ export default function RuntimesPage() {
 
   const project = bootstrap.data?.projects.find((item) => item.id === currentProjectId);
   const profiles = bootstrap.data?.runtimeProfiles ?? [];
-  const baseRuntimes = runtimes.filter((runtime) => !PROFILE_ONLY_RUNTIMES.has(runtime.id));
+  const baseRuntimes = runtimes.filter((runtime) => !runtime.profileOnly && !PROFILE_ONLY_RUNTIMES.has(runtime.id));
 
   async function probe() {
     setProbing(true);
     setActionError('');
     try {
-      const fresh = await refreshRuntimes();
-      setRuntimes(fresh);
+      const discovered = await api<{ runtimes: RuntimeInfo[]; errors: Array<{ file: string; message: string }> }>('POST', '/api/runtime-adapters/discover', {});
+      setRuntimes(discovered.runtimes);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
-      toast('运行方式已经重新探测。', 'success');
+      if (discovered.errors.length > 0) {
+        const message = discovered.errors.map((item) => `${item.file}: ${item.message}`).join('；');
+        setActionError(message);
+        toast(`运行方式已探测，${discovered.errors.length} 个外部适配器未加载。`, 'error');
+      } else {
+        toast('运行方式和外部适配器已经重新扫描。', 'success');
+      }
     } catch (error) {
       const message = errorMessage(error);
       setActionError(message);
@@ -98,6 +104,8 @@ export default function RuntimesPage() {
               const runtime = runtimes.find((item) => item.id === profile.adapterId);
               const savedApiKey = (profile.credentials ?? []).some((credential) => credential.kind === 'apiKey');
               const savedEnvCount = (profile.credentials ?? []).filter((credential) => credential.kind.startsWith('env:')).length;
+              const profileOnly = Boolean(runtime?.profileOnly) || PROFILE_ONLY_RUNTIMES.has(profile.adapterId);
+              const usesEnvCredentials = profile.adapterId === 'cli-stdio' || Boolean(runtime?.plugin);
               return (
                 <article key={profile.id} className={`agent-profile-card ${profile.enabled ? 'is-enabled' : 'is-disabled'}`}>
                   <div className="agent-profile-top">
@@ -109,7 +117,7 @@ export default function RuntimesPage() {
                     <span className={`runtime-status ${profile.enabled ? 'is-ready' : ''}`}>{profile.enabled ? '已启用' : '已停用'}</span>
                   </div>
                   <p className="agent-profile-meta">
-                    {PROFILE_ONLY_RUNTIMES.has(profile.adapterId) ? '按配置连接' : runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
+                    {profileOnly ? '按配置连接' : runtime?.available ? '本机已就绪' : runtime?.statusLabel || '运行方式不可用'} · {profile.agentCount} 位同事在用
                   </p>
                   {profile.adapterId === 'http-chat' ? (
                     <p className={`agent-profile-credential ${savedApiKey ? 'is-saved' : ''}`}>
@@ -120,7 +128,7 @@ export default function RuntimesPage() {
                           ? `API Key 来自环境变量 ${profile.settings.apiKeyEnv}`
                           : '未保存 API Key'}
                     </p>
-                  ) : profile.adapterId === 'cli-stdio' ? (
+                  ) : usesEnvCredentials ? (
                     <p className={`agent-profile-credential ${savedEnvCount > 0 ? 'is-saved' : ''}`}>
                       <ShieldCheck size={12} />
                       {savedEnvCount > 0 ? `已加密保存 ${savedEnvCount} 个环境变量` : '未保存本机环境变量'}
@@ -131,9 +139,9 @@ export default function RuntimesPage() {
                     <button type="button" className="btn btn-quiet" disabled={testingProfile === profile.id} onClick={() => void testProfile(profile)}>
                       {testingProfile === profile.id ? <LoaderCircle size={13} className="spin" /> : null} 测试连接
                     </button>
-                    {profile.adapterId === 'http-chat' || profile.adapterId === 'cli-stdio' ? (
+                    {profile.adapterId === 'http-chat' || usesEnvCredentials ? (
                       <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-credential', profileId: profile.id })}>
-                        <KeyRound size={13} /> {profile.adapterId === 'cli-stdio' ? '环境变量' : '凭据'}
+                        <KeyRound size={13} /> {usesEnvCredentials ? '环境变量' : '凭据'}
                       </button>
                     ) : null}
                     <button type="button" className="btn btn-quiet" onClick={() => openDialog({ type: 'runtime-profile-history', profileId: profile.id })}>

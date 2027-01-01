@@ -47,13 +47,13 @@ export function isValidCredentialKind(kind: string): kind is RuntimeCredentialKi
   return ENV_NAME_RE.test(name) && !name.startsWith('OAH_');
 }
 
-export function credentialKindForAdapter(adapterId: string, rawKind: string): RuntimeCredentialKind {
+export function credentialKindForAdapter(adapterId: string, rawKind: string, allowEnv = adapterId === 'cli-stdio'): RuntimeCredentialKind {
   if (rawKind === 'apiKey') {
     if (adapterId !== 'http-chat') throw new HttpError(400, '只有 HTTP Chat 配置支持保存本机 API Key。');
     return 'apiKey';
   }
   if (rawKind.startsWith('env:')) {
-    if (adapterId !== 'cli-stdio') throw new HttpError(400, '只有 CLI 配置支持保存本机环境变量。');
+    if (!allowEnv) throw new HttpError(400, '只有 CLI 或外部适配器配置支持保存本机环境变量。');
     return envCredentialKind(rawKind.slice(4));
   }
   throw new HttpError(400, '不支持的凭据类型。');

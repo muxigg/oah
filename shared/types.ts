@@ -8,6 +8,7 @@ export interface RuntimeProfileSettings {
   args?: string[];
   endpoint?: string;
   apiKeyEnv?: string;
+  [key: string]: unknown;
 }
 
 export type RuntimeCredentialKind = 'apiKey' | `env:${string}`;
@@ -403,6 +404,8 @@ export interface RuntimeInfo {
   modelOptions?: Array<{ id: string; label: string }>;
   capabilities?: string[];
   permissionNote?: string;
+  plugin?: boolean;
+  profileOnly?: boolean;
 }
 
 export type BackupKind = 'manual' | 'auto' | 'pre-restore';

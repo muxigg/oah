@@ -9,7 +9,7 @@ import {
 } from './credentialVault';
 import { nowIso, type DB } from './db';
 import { HttpError } from './errors';
-import { runtimeMeta } from './runtimes';
+import { agentAdapterSettingsNormalizer, runtimeMeta } from './runtimes';
 
 const PROFILE_SELECT = `
   SELECT p.*, (SELECT COUNT(*) FROM agents a WHERE a.default_profile_id = p.id) AS agent_count
@@ -93,6 +93,24 @@ export interface RuntimeProfileInput {
 
 function normalizeSettings(adapterId: RuntimeId, raw: unknown): RuntimeProfileSettings {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  if (runtimeMeta(adapterId)?.plugin) {
+    try {
+      const normalizer = agentAdapterSettingsNormalizer(adapterId);
+      const normalized = normalizer ? normalizer(raw) : (raw ?? {});
+      if (!normalized || typeof normalized !== 'object' || Array.isArray(normalized)) {
+        throw new Error('设置必须是一个对象。');
+      }
+      const serialized = JSON.stringify(normalized);
+      if (!serialized || Buffer.byteLength(serialized, 'utf8') > 16 * 1024) throw new Error('扩展设置不能超过 16 KB。');
+      const parsed = JSON.parse(serialized);
+      delete parsed.__proto__;
+      delete parsed.constructor;
+      delete parsed.prototype;
+      return parsed as RuntimeProfileSettings;
+    } catch (error) {
+      throw new HttpError(400, `外部适配器的扩展设置无效：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   if (adapterId === 'cli-stdio') {
     const command = String(source.command || '').trim();
     if (!command) throw new HttpError(400, 'CLI 适配器需要填写可执行程序路径。');
@@ -168,10 +186,15 @@ export function updateRuntimeProfile(db: DB, id: string, input: Partial<RuntimeP
     db.prepare('UPDATE agents SET runtime = ?, model = ? WHERE default_profile_id = ?').run(adapterId, model, id);
     // A stored key is only valid for the endpoint it was entered for. Changing
     // the adapter or endpoint must not silently forward that key elsewhere.
-    if (adapterId !== 'http-chat' || (existing.adapterId === 'http-chat' && (settings.endpoint || '') !== (existing.settings.endpoint || ''))) {
+    const supportsApiKey = adapterId === 'http-chat';
+    const supportsEnv = adapterId === 'cli-stdio' || Boolean(runtimeMeta(adapterId)?.plugin);
+    const sameAdapter = existing.adapterId === adapterId;
+    const pluginSettingsChanged = Boolean(runtimeMeta(adapterId)?.plugin) && sameAdapter
+      && JSON.stringify(settings) !== JSON.stringify(existing.settings);
+    if (!supportsApiKey || !sameAdapter || (settings.endpoint || '') !== (existing.settings.endpoint || '')) {
       deleteRuntimeCredential(db, id, 'apiKey');
     }
-    if (adapterId !== 'cli-stdio' || (existing.adapterId === 'cli-stdio' && (settings.command || '') !== (existing.settings.command || ''))) {
+    if (!supportsEnv || !sameAdapter || (adapterId === 'cli-stdio' && (settings.command || '') !== (existing.settings.command || '')) || pluginSettingsChanged) {
       deleteRuntimeEnvCredentials(db, id);
     }
     snapshotProfile(db, id);
@@ -212,7 +235,7 @@ export function resolveAgentForRunSnapshot(db: DB, agent: Agent): ResolvedAgentF
   if (profile.adapterId === 'http-chat') {
     const apiKey = getRuntimeCredential(db, profile.id, 'apiKey');
     if (apiKey) credentials.apiKey = apiKey;
-  } else if (profile.adapterId === 'cli-stdio') {
+  } else if (profile.adapterId === 'cli-stdio' || runtimeMeta(profile.adapterId)?.plugin) {
     const env = getRuntimeProfileEnv(db, profile.id);
     if (Object.keys(env).length > 0) credentials.env = env;
   }

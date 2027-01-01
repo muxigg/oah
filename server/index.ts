@@ -42,6 +42,7 @@ import {
   saveRuntimeCredential,
 } from './credentialVault';
 import { connectDesktopCredentialBridge } from './desktopCredentialBridge';
+import { adapterPluginsDir, discoverAgentAdapters } from './adapterPlugins';
 import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
@@ -91,6 +92,8 @@ seedBuiltinRoles(db);
 ensureDemoProject(db, dir);
 connectDesktopCredentialBridge();
 await prepareRuntimeCredentials(db);
+const adaptersDir = adapterPluginsDir(dir);
+await discoverAgentAdapters(adaptersDir);
 
 /* ------------------------------- event stream ------------------------------ */
 
@@ -203,6 +206,11 @@ app.get('/api/runtimes', async (req, res) => {
   res.json(await probeRuntimes(req.query.refresh === '1'));
 });
 
+app.post('/api/runtime-adapters/discover', async (_req, res) => {
+  const report = await discoverAgentAdapters(adaptersDir);
+  res.json({ ...report, runtimes: await probeRuntimes(true) });
+});
+
 const runtimeProfileSchema = z.object({
   name: z.string().trim().min(1, '请给 Agent 配置起个名字。').max(40, '配置名字不要超过 40 个字'),
   adapterId: z.string().min(1, '请选择运行方式'),
@@ -232,7 +240,11 @@ app.patch('/api/runtime-profiles/:id', (req, res) => {
 app.put('/api/runtime-profiles/:id/credentials/:kind', async (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
-  const kind = credentialKindForAdapter(profile.adapterId, req.params.kind);
+  const kind = credentialKindForAdapter(
+    profile.adapterId,
+    req.params.kind,
+    profile.adapterId === 'cli-stdio' || Boolean(runtimeMeta(profile.adapterId)?.plugin),
+  );
   const body = parse(runtimeCredentialSchema, req.body ?? {});
   await saveRuntimeCredential(db, profile.id, kind, body.value);
   res.json(getRuntimeProfile(db, profile.id));

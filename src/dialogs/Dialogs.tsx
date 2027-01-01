@@ -201,6 +201,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
   const [argsText, setArgsText] = useState('');
   const [endpoint, setEndpoint] = useState('');
   const [apiKeyEnv, setApiKeyEnv] = useState('');
+  const [pluginSettingsText, setPluginSettingsText] = useState('{}');
   const [enabled, setEnabled] = useState(true);
   const { pending, error, run } = useSubmit();
   const runtimes = bootstrap.data?.runtimes ?? [];
@@ -215,6 +216,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
     setArgsText((existing.settings.args || []).join('\n'));
     setEndpoint(existing.settings.endpoint || '');
     setApiKeyEnv(existing.settings.apiKeyEnv || '');
+    setPluginSettingsText(JSON.stringify(existing.settings || {}, null, 2));
     setEnabled(existing.enabled);
     setInitialized(true);
   }, [existing, initialized]);
@@ -222,6 +224,17 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     await run(async () => {
+      let pluginSettings: Record<string, unknown> = {};
+      if (adapter?.plugin) {
+        try {
+          const parsed = JSON.parse(pluginSettingsText.trim() || '{}');
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('扩展设置必须是 JSON 对象。');
+          pluginSettings = parsed;
+        } catch (error) {
+          throw new Error(`扩展设置不是有效的 JSON 对象：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      const nextSupportsEnv = adapterId === 'cli-stdio' || Boolean(adapter?.plugin);
       const payload = {
         name: name.trim(),
         adapterId,
@@ -231,6 +244,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
           ? { command: command.trim(), args: argsText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean) }
           : adapterId === 'http-chat'
             ? { endpoint: endpoint.trim(), ...(apiKeyEnv.trim() ? { apiKeyEnv: apiKeyEnv.trim() } : {}) }
+            : adapter?.plugin ? pluginSettings
             : {},
       };
       const clearsSavedKey = Boolean(
@@ -238,8 +252,12 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
         && (adapterId !== 'http-chat' || (existing.settings.endpoint || '') !== endpoint.trim()),
       );
       const existingEnvCount = (existing?.credentials ?? []).filter((credential) => credential.kind.startsWith('env:')).length;
-      const clearsSavedEnv = existingEnvCount > 0
-        && (adapterId !== 'cli-stdio' || (existing?.adapterId === 'cli-stdio' && (existing.settings.command || '') !== command.trim()));
+      const clearsSavedEnv = existingEnvCount > 0 && (
+        existing?.adapterId !== adapterId
+        || !nextSupportsEnv
+        || (existing?.adapterId === 'cli-stdio' && (existing.settings.command || '') !== command.trim())
+        || (Boolean(adapter?.plugin) && existing?.adapterId === adapterId && JSON.stringify(existing?.settings || {}) !== JSON.stringify(pluginSettings))
+      );
       if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
       else await api('POST', '/api/runtime-profiles', payload);
       await queryClient.invalidateQueries();
@@ -276,7 +294,17 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
         </label>
         <label className="field">
           <span className="field-label">运行方式</span>
-          <select className="field-input" value={adapterId} onChange={(event) => { setAdapterId(event.target.value as RuntimeId); setModel(''); }}>
+          <select
+            className="field-input"
+            value={adapterId}
+            onChange={(event) => {
+              const next = event.target.value as RuntimeId;
+              setAdapterId(next);
+              setModel('');
+              if (existing && next === existing.adapterId) setPluginSettingsText(JSON.stringify(existing.settings || {}, null, 2));
+              else setPluginSettingsText('{}');
+            }}
+          >
             {runtimes.map((runtime) => <option key={runtime.id} value={runtime.id}>{runtime.label}{runtime.available ? '' : '（本机未就绪）'}</option>)}
           </select>
           {adapter ? <span className="field-hint">{adapter.description}</span> : null}
@@ -300,6 +328,20 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
               <span className="field-hint">需要向 CLI 注入 API Key 或其他环境变量时，请先保存配置，再点卡片上的「环境变量」。值会单独加密保存，不会进入版本历史或运行快照。</span>
             </label>
           </>
+        ) : null}
+        {adapter?.plugin ? (
+          <label className="field">
+            <span className="field-label">扩展设置 <em>JSON</em></span>
+            <textarea
+              className="field-textarea"
+              value={pluginSettingsText}
+              onChange={(event) => setPluginSettingsText(event.target.value)}
+              rows={5}
+              spellCheck={false}
+              placeholder="{}"
+            />
+            <span className="field-hint">由外部适配器定义，保存前由适配器或林地校验。不要在这里写密钥；请先保存配置，再通过卡片的「环境变量」加密保存凭据。</span>
+          </label>
         ) : null}
         {adapterId === 'http-chat' ? (
           <>
@@ -526,6 +568,7 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
   const profile = bootstrap.data?.runtimeProfiles.find((item) => item.id === profileId);
   const saved = profile?.credentials?.find((credential) => credential.kind === 'apiKey');
   const savedEnv = (profile?.credentials ?? []).filter((credential) => credential.kind.startsWith('env:'));
+  const adapter = bootstrap.data?.runtimes.find((item) => item.id === profile?.adapterId);
   const [apiKey, setApiKey] = useState('');
   const [envName, setEnvName] = useState('');
   const [envValue, setEnvValue] = useState('');
@@ -584,12 +627,12 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
     );
   }
 
-  if (profile.adapterId === 'cli-stdio') {
+  if (profile.adapterId === 'cli-stdio' || adapter?.plugin) {
     return (
       <Modal
         title={`${profile.name} · 环境变量`}
         eyebrow="LOCAL ENVIRONMENT"
-        description="CLI 启动时会注入这里保存的变量，由系统安全存储加密保存。它们不会进入配置版本、运行快照或任务日志；OAH_ 前缀由林地保留。"
+        description={`${adapter?.plugin ? '外部适配器' : 'CLI'} 启动时会注入这里保存的变量，由系统安全存储加密保存。它们不会进入配置版本、运行快照或任务日志；OAH_ 前缀由林地保留。`}
         onClose={closeDialog}
         width="sm"
       >
@@ -620,7 +663,7 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
           ) : (
             <div className="form-callout form-callout-quiet">
               <ShieldCheck size={18} />
-              <p><strong>尚未保存本机环境变量</strong><br />CLI 仍会继承启动林地的环境，但只有这里保存的变量才会以加密形式随配置管理。</p>
+              <p><strong>尚未保存本机环境变量</strong><br />运行时仍会继承启动林地的环境，但只有这里保存的变量才会以加密形式随配置管理。</p>
             </div>
           )}
           <form id="cli-env-credential-form" className="form-stack" onSubmit={handleSaveEnv}>
@@ -652,7 +695,7 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
                 maxLength={8192}
                 required
               />
-              <span className="field-hint">同名变量会替换旧值。更换可执行程序或运行方式时，旧的本机环境变量会自动清除。</span>
+              <span className="field-hint">同名变量会替换旧值。更换可执行程序、外部适配器或其扩展设置时，旧的本机环境变量会自动清除。</span>
             </label>
             <FormError message={error} />
           </form>
@@ -742,7 +785,7 @@ function RuntimePicker({
 }) {
   return (
     <div className="runtime-grid" role="group" aria-label="工作方式">
-      {runtimes.filter((runtime) => runtime.id !== 'cli-stdio' && runtime.id !== 'http-chat').map((runtime) => {
+      {runtimes.filter((runtime) => !runtime.profileOnly && runtime.id !== 'cli-stdio' && runtime.id !== 'http-chat').map((runtime) => {
         const selected = runtime.id === value;
         return (
           <button

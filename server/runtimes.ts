@@ -29,6 +29,8 @@ export interface RuntimeDescriptor {
   modelOptions?: Array<{ id: string; label: string }>;
   capabilities?: string[];
   permissionNote?: string;
+  plugin?: boolean;
+  profileOnly?: boolean;
 }
 
 export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
@@ -75,11 +77,13 @@ export const RUNTIME_DESCRIPTORS: RuntimeDescriptor[] = [
 
 const adapterProbes = new Map<string, (descriptor: RuntimeDescriptor) => Promise<RuntimeInfo> | RuntimeInfo>();
 const adapterStarts = new Map<string, (ctx: AgentRunContext) => AgentRunHandle>();
+const adapterSettingsNormalizers = new Map<string, (raw: unknown) => RuntimeProfileSettings>();
 
 export interface AgentAdapterRegistration {
   descriptor: RuntimeDescriptor;
   start: (ctx: AgentRunContext) => AgentRunHandle;
   probe?: (descriptor: RuntimeDescriptor) => Promise<RuntimeInfo> | RuntimeInfo;
+  normalizeSettings?: (raw: unknown) => RuntimeProfileSettings;
 }
 
 /**
@@ -94,7 +98,12 @@ export function registerAgentAdapter(registration: AgentAdapterRegistration): vo
   RUNTIME_DESCRIPTORS.push(registration.descriptor);
   adapterStarts.set(registration.descriptor.id, registration.start);
   if (registration.probe) adapterProbes.set(registration.descriptor.id, registration.probe);
+  if (registration.normalizeSettings) adapterSettingsNormalizers.set(registration.descriptor.id, registration.normalizeSettings);
   probeCache = null;
+}
+
+export function agentAdapterSettingsNormalizer(adapterId: RuntimeId): ((raw: unknown) => RuntimeProfileSettings) | undefined {
+  return adapterSettingsNormalizers.get(adapterId);
 }
 
 function dshCommand(): string {
@@ -1055,6 +1064,7 @@ registerAgentAdapter({
     description: '把完整提示词写入外部程序的标准输入，把标准输出作为交付说明；程序在当前任务工作区启动，实际能力取决于你绑定的程序和岗位权限。',
     supportsModel: false,
     supportsResume: false,
+    profileOnly: true,
     capabilities: ['文本交付', '外部进程', '超时/取消'],
     permissionNote: 'CLI 会以当前用户身份运行，不提供文件沙箱；请只绑定你信任的程序，并在 Agent 配置中填写绝对路径。',
   },
@@ -1075,6 +1085,7 @@ registerAgentAdapter({
     description: '向 OpenAI 兼容的 chat/completions 接口发送一轮提示词，读取 choices[0].message.content 或 text 响应；不需要本地 Agent CLI。',
     supportsModel: true,
     supportsResume: false,
+    profileOnly: true,
     capabilities: ['文本交付', 'HTTP', '超时/取消'],
     permissionNote: 'HTTP 适配器只发送提示词和模型名用于对话；凭据从配置指定的本机环境变量读取，不会写入配置。',
   },

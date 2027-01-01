@@ -17,6 +17,7 @@ let port = 0;
 let base = '';
 let server: ChildProcess;
 let logs = '';
+const PLUGIN_TEST_SECRET = 'plugin-env-token-42';
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -73,6 +74,17 @@ before(async () => {
   repo = path.join(tmp, 'repo');
   dataDir = path.join(tmp, 'data');
   fs.cpSync(path.join(root, 'examples', 'forest-notes'), repo, { recursive: true });
+  const adaptersDir = path.join(tmp, 'adapters');
+  fs.mkdirSync(adaptersDir, { recursive: true });
+  fs.writeFileSync(path.join(adaptersDir, 'integration-echo.mjs'), [
+    "import crypto from 'node:crypto';",
+    'export default {',
+    "  descriptor: { id: 'integration-echo-test', label: 'Integration Echo', description: 'test plugin', supportsModel: false, supportsResume: false, capabilities: ['测试'], permissionNote: '仅用于外部适配器集成测试。' },",
+    '  probe: (descriptor) => ({ ...descriptor, installed: true, available: true, statusLabel: "测试可用", detail: "integration" }),',
+    "  normalizeSettings: (input) => { const prefix = String(input?.prefix ?? '').trim(); if (!prefix) throw new Error('prefix 必填'); return { prefix }; },",
+    `  start: (ctx) => ({ cancel() {}, promise: Promise.resolve({ status: "succeeded", exitCode: 0, summary: \`\${ctx.profileSettings?.prefix}:\${crypto.createHash('sha256').update(ctx.profileCredentials?.env?.PLUGIN_TEST_TOKEN || '').digest('hex') === '${createHash('sha256').update(PLUGIN_TEST_SECRET).digest('hex')}' ? 'token-ok' : 'token-bad'}\` }) }),`,
+    '};',
+  ].join('\n'));
   git(['init', '-q', '-b', 'main'], repo);
   git(['config', 'user.email', 'test@woodland.local'], repo);
   git(['config', 'user.name', 'Woodland Test'], repo);
@@ -91,6 +103,7 @@ before(async () => {
       OAH_RUN_TIMEOUT_MS: '20000',
       OAH_BACKUP_AUTO: '0',
       OAH_SCHEDULER_INTERVAL_MS: '1000',
+      OAH_ADAPTERS_DIR: adaptersDir,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -1475,4 +1488,50 @@ test('CLI 配置的加密环境变量会注入子进程，更换可执行程序�
   });
   assert.equal(changed.revision, 2);
   assert.deepEqual(changed.credentials, [], 'changing the executable clears environment credentials');
+});
+
+test('启动时自动发现外部适配器，配置校验、环境变量与运行均可用', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const external = boot.runtimes.find((runtime: any) => runtime.id === 'integration-echo-test');
+  assert.equal(external?.plugin, true);
+  assert.equal(external?.profileOnly, true);
+  assert.equal(external?.available, true);
+  const rediscovered = await api('POST', '/api/runtime-adapters/discover', {});
+  assert.ok(rediscovered.runtimes.some((runtime: any) => runtime.id === 'integration-echo-test'));
+  assert.deepEqual(rediscovered.errors, []);
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const profile = await api('POST', '/api/runtime-profiles', {
+    name: '外部集成适配器',
+    adapterId: 'integration-echo-test',
+    settings: { prefix: 'api-echo' },
+  }, 201);
+  assert.deepEqual(profile.settings, { prefix: 'api-echo' });
+  await api('PATCH', `/api/runtime-profiles/${profile.id}`, { settings: {} }, 400);
+  const secret = PLUGIN_TEST_SECRET;
+  const saved = await api('PUT', `/api/runtime-profiles/${profile.id}/credentials/${encodeURIComponent('env:PLUGIN_TEST_TOKEN')}`, { value: secret });
+  assert.deepEqual(saved.credentials.map((credential: any) => credential.kind), ['env:PLUGIN_TEST_TOKEN']);
+  assert.equal(JSON.stringify(saved).includes(secret), false);
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: '外部适配器同事',
+    profileId: profile.id,
+  }, 201);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '验证外部适配器插件',
+    assigneeAgentId: agent.id,
+  }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  const finished = await waitFor('外部适配器任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.equal(finished.runs[0].summary, 'api-echo:token-ok');
+  assert.equal(finished.runs[0].executionSnapshot.profile.adapterId, 'integration-echo-test');
+  assert.equal(JSON.stringify(finished).includes(secret), false);
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+  const changed = await api('PATCH', `/api/runtime-profiles/${profile.id}`, { settings: { prefix: 'api-echo-v2' } });
+  assert.equal(changed.revision, 2);
+  assert.deepEqual(changed.credentials, [], 'changing external adapter settings clears its stored environment');
 });

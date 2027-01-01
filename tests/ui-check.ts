@@ -66,6 +66,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
   git(['config', 'user.name', 'Woodland UI Test']);
   git(['add', '.']);
   git(['commit', '-q', '-m', 'init']);
+  const adaptersDir = path.join(tmp, 'adapters');
+  fs.mkdirSync(adaptersDir, { recursive: true });
+  fs.writeFileSync(path.join(adaptersDir, 'ui-echo.mjs'), [
+    'export default {',
+    "  descriptor: { id: 'ui-echo-test', label: 'UI Echo', description: '界面测试适配器', supportsModel: false, supportsResume: false, capabilities: ['测试'], permissionNote: '仅用于界面测试。' },",
+    '  probe: (descriptor) => ({ ...descriptor, installed: true, available: true, statusLabel: "界面测试可用", detail: "ui" }),',
+    "  normalizeSettings: (input) => { const prefix = String(input?.prefix ?? '').trim(); if (!prefix) throw new Error('prefix 必填'); return { prefix }; },",
+    '  start: (ctx) => ({ cancel() {}, promise: Promise.resolve({ status: "succeeded", exitCode: 0, summary: String(ctx.profileSettings?.prefix || "") }) }),',
+    '};',
+  ].join('\n'));
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -85,6 +95,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
         OAH_SEED_DEMO: '0',
         OAH_DEMO_DELAY_MS: '35',
         OAH_BACKUP_AUTO: '0',
+        OAH_ADAPTERS_DIR: adaptersDir,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -517,6 +528,32 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     await cliCard.locator('.agent-profile-credential').filter({ hasText: '未保存本机环境变量' }).waitFor();
     const profilesWithoutEnv = await (await fetch(`${base}/api/runtime-profiles`)).json();
     assert.deepEqual(profilesWithoutEnv.find((profile: any) => profile.id === cliProfile.id).credentials, []);
+
+    log('External adapters: create a plugin profile, validate JSON settings, and store its environment');
+    await page.getByRole('button', { name: '新增配置' }).click();
+    const pluginProfileDialog = page.getByRole('dialog');
+    await pluginProfileDialog.getByLabel('配置名称').fill('界面验收外部插件');
+    await pluginProfileDialog.getByLabel('运行方式').selectOption('ui-echo-test');
+    await pluginProfileDialog.getByLabel(/扩展设置/).fill('{"prefix":"ui-plugin"}');
+    await pluginProfileDialog.getByRole('button', { name: '创建配置' }).click();
+    await pluginProfileDialog.waitFor({ state: 'detached' });
+    const pluginCard = page.locator('.agent-profile-card').filter({ hasText: '界面验收外部插件' });
+    await pluginCard.waitFor();
+    assert.match(await pluginCard.locator('.agent-profile-credential').innerText(), /未保存本机环境变量/);
+    const pluginProfiles = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    const pluginProfile = pluginProfiles.find((profile: any) => profile.name === '界面验收外部插件');
+    assert.deepEqual(pluginProfile.settings, { prefix: 'ui-plugin' });
+    await pluginCard.getByRole('button', { name: '环境变量' }).click();
+    const pluginEnvDialog = page.getByRole('dialog');
+    await pluginEnvDialog.getByLabel('变量名').fill('UI_PLUGIN_SECRET');
+    await pluginEnvDialog.getByLabel('变量值').fill('ui-plugin-secret');
+    await pluginEnvDialog.getByRole('button', { name: '加密保存环境变量' }).click();
+    await pluginEnvDialog.locator('.credential-env-item').filter({ hasText: 'UI_PLUGIN_SECRET' }).waitFor();
+    const pluginProfilesAfterEnv = await (await fetch(`${base}/api/runtime-profiles`)).json();
+    const pluginWithEnv = pluginProfilesAfterEnv.find((profile: any) => profile.id === pluginProfile.id);
+    assert.deepEqual(pluginWithEnv.credentials.map((credential: any) => credential.kind), ['env:UI_PLUGIN_SECRET']);
+    assert.equal(JSON.stringify(pluginWithEnv).includes('ui-plugin-secret'), false);
+    await pluginEnvDialog.getByRole('button', { name: '关闭', exact: true }).click();
 
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);

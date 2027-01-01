@@ -1,12 +1,12 @@
 # 林地 · Windows 桌面版与 Agent 配置方案
 
-实现入口：[`windows/`](../../windows/README.md)。本稿描述完整目标，当前已完成桌面壳第一里程碑（内置引擎、便携版与桌面会话令牌），并落地 Agent 命名配置、同事绑定和模型解析，配置版本历史与回滚，任务与群聊的不可变运行快照和权限审计，Electron 主进程 safeStorage 凭据桥接与旧 DPAPI 密文迁移，HTTP API Key 与 CLI 加密环境变量，以及 cli-stdio / http-chat 两个通用适配器。
+实现入口：[`windows/`](../../windows/README.md)。本稿描述完整目标，当前已完成桌面壳第一里程碑（内置引擎、便携版与桌面会话令牌），并落地 Agent 命名配置、同事绑定和模型解析，配置版本历史与回滚，任务与群聊的不可变运行快照和权限审计，Electron 主进程 safeStorage 凭据桥接与旧 DPAPI 密文迁移，HTTP API Key 与 CLI 加密环境变量，外部适配器自动发现，以及 cli-stdio / http-chat 两个通用适配器。
 
 设计稿 · 基于 `f546b56` · 首个交付目标为 Windows x64 个人版
 
 **建议先让当前服务能完整恢复、独立启动，再把 Agent 接入改成可配置，最后封装成桌面程序。** 保留群聊、协调者、内审、返工复验、Git 集成分支与用户最终验收。先交付可直接双击的 `Woodland-Portable.exe`，后续按需要再发安装版。本文及原型描述拟开发功能。
 
-[打开可交互的配置原型](agent-profiles.html)　·　[导出模板规范](profile-template.schema.json)　·　[协调者示例](examples/dsh-coordinator.json)　·　[开发者示例](examples/dsh-worker.json)　·　[本地模型示例](examples/http-chat.json)　·　[命令行示例](examples/cli-stdio.json)
+[打开可交互的配置原型](agent-profiles.html)　·　[导出模板规范](profile-template.schema.json)　·　[适配器插件开发](adapter-plugins.md)　·　[协调者示例](examples/dsh-coordinator.json)　·　[开发者示例](examples/dsh-worker.json)　·　[本地模型示例](examples/http-chat.json)　·　[命令行示例](examples/cli-stdio.json)
 
 ## 1　用户拿到什么
 
