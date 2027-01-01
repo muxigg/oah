@@ -23,6 +23,7 @@ import DeliveriesPage from './pages/Deliveries';
 import NotificationWatcher from './components/NotificationWatcher';
 import CommandPalette from './components/CommandPalette';
 import { SERVER_EVENT } from './notifications';
+import { projectDeletionRefreshesPaused } from './lib/projectDeletion';
 
 const STORAGE_KEY = 'woodland:project';
 const LEGACY_STORAGE_KEY = 'woodland-crew:project';
@@ -155,6 +156,9 @@ export default function App() {
       }
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        // A pending SSE invalidation from before the delete click must not
+        // refetch a project that is currently being removed.
+        if (projectDeletionRefreshesPaused()) return;
         if (data?.reason === 'project.deleted' && typeof data.projectId === 'string') {
           // Project-scoped components may still be mounted until the selection
           // updates. Refreshing their deleted project id would produce a 404,

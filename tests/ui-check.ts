@@ -555,6 +555,22 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'woodland-ui-'));
     assert.equal(JSON.stringify(pluginWithEnv).includes('ui-plugin-secret'), false);
     await pluginEnvDialog.getByRole('button', { name: '关闭', exact: true }).click();
 
+    log('ACP stdio: create a profile, run the protocol handshake probe, and keep credentials isolated');
+    await page.getByRole('button', { name: '新增配置' }).click();
+    const acpDialog = page.getByRole('dialog');
+    await acpDialog.getByLabel('配置名称').fill('界面验收 ACP 配置');
+    await acpDialog.getByLabel('运行方式').selectOption('acp-stdio');
+    await acpDialog.getByLabel('可执行程序').fill(process.execPath);
+    await acpDialog.getByLabel(/参数/).fill(path.join(root, 'tests', 'fixtures', 'acp-fake-agent.mjs'));
+    await acpDialog.getByRole('button', { name: '创建配置' }).click();
+    await acpDialog.waitFor({ state: 'detached' });
+    const acpCard = page.locator('.agent-profile-card').filter({ hasText: '界面验收 ACP 配置' });
+    await acpCard.waitFor();
+    assert.match(await acpCard.locator('.agent-profile-credential').innerText(), /未保存本机环境变量/);
+    await acpCard.getByRole('button', { name: '测试连接' }).click();
+    await acpCard.locator('.agent-profile-probe.is-ok').waitFor();
+    assert.match(await acpCard.locator('.agent-profile-probe.is-ok').innerText(), /ACP 握手成功/);
+
     log('Create a custom role with the extended fox nature');
     await page.goto(`${base}/roles`);
     await page.waitForURL(`${base}/roles`);

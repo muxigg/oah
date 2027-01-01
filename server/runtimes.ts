@@ -15,6 +15,7 @@ import type {
   Task,
 } from '../shared/types';
 import { dataDir, demoDelayMs } from './config';
+import { startAcpStdio } from './acpStdio';
 
 /* ----------------------------- capability probe ---------------------------- */
 
@@ -1097,4 +1098,26 @@ registerAgentAdapter({
     detail: '在 Agent 配置中填写接口地址和可选的 API Key 环境变量名。',
   }),
   start: (ctx) => startHttpChat(ctx),
+});
+
+registerAgentAdapter({
+  descriptor: {
+    id: 'acp-stdio',
+    label: 'ACP · stdio',
+    description: '通过 Agent Client Protocol v1 与外部 ACP Agent 通信：JSON-RPC over stdio，支持流式文本、文件读写和权限请求。未声明终端能力，Agent 自己启动的进程仍由该程序负责。',
+    supportsModel: false,
+    supportsResume: false,
+    profileOnly: true,
+    experimental: true,
+    capabilities: ['ACP v1', '文本交付', '文件读写（按岗位）', '权限请求', '取消'],
+    permissionNote: 'ACP 客户端按岗位工具白名单处理文件读写和权限请求，不声明终端能力；Agent 进程仍以当前用户身份运行，不是操作系统沙箱。',
+  },
+  probe: (descriptor) => ({
+    ...descriptor,
+    installed: true,
+    available: true,
+    statusLabel: '通过 Agent 配置使用',
+    detail: '在 Agent 配置中填写 ACP Agent 启动命令；测试连接会执行 ACP 握手。',
+  }),
+  start: (ctx) => startAcpStdio(ctx),
 });

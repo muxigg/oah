@@ -43,6 +43,7 @@ import {
 } from './credentialVault';
 import { connectDesktopCredentialBridge } from './desktopCredentialBridge';
 import { adapterPluginsDir, discoverAgentAdapters } from './adapterPlugins';
+import { probeAcpStdio } from './acpStdio';
 import { createRuntimeProfile, getRuntimeProfile, listRuntimeProfileVersions, listRuntimeProfiles, restoreRuntimeProfileVersion, updateRuntimeProfile } from './runtimeProfiles';
 import { ensureDemoProject, getOrCreateDemoProject, seedBuiltinRoles } from './seed';
 import { runProjectTests } from './testRunner';
@@ -243,7 +244,7 @@ app.put('/api/runtime-profiles/:id/credentials/:kind', async (req, res) => {
   const kind = credentialKindForAdapter(
     profile.adapterId,
     req.params.kind,
-    profile.adapterId === 'cli-stdio' || Boolean(runtimeMeta(profile.adapterId)?.plugin),
+    profile.adapterId === 'cli-stdio' || profile.adapterId === 'acp-stdio' || Boolean(runtimeMeta(profile.adapterId)?.plugin),
   );
   const body = parse(runtimeCredentialSchema, req.body ?? {});
   await saveRuntimeCredential(db, profile.id, kind, body.value);
@@ -261,6 +262,22 @@ app.delete('/api/runtime-profiles/:id/credentials/:kind', (req, res) => {
 app.post('/api/runtime-profiles/:id/probe', async (req, res) => {
   const profile = getRuntimeProfile(db, req.params.id);
   if (!profile) throw new HttpError(404, '没有找到这份 Agent 配置。');
+  if (profile.adapterId === 'acp-stdio') {
+    const command = profile.settings.command;
+    if (!command) {
+      res.json({ ok: false, statusLabel: '缺少可执行程序', detail: '请先在配置里填写 ACP Agent 的启动命令。' });
+      return;
+    }
+    let storedEnv: Record<string, string> = {};
+    try {
+      storedEnv = getRuntimeProfileEnv(db, profile.id);
+    } catch (error) {
+      res.json({ ok: false, statusLabel: '保存的环境变量无法读取', detail: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    res.json(await probeAcpStdio(command, profile.settings.args || [], storedEnv));
+    return;
+  }
   if (profile.adapterId === 'cli-stdio') {
     const command = profile.settings.command;
     if (!command) {

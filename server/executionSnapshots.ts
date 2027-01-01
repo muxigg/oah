@@ -13,6 +13,7 @@ function adapterPolicy(runtime: string, role: Role): string {
   if (runtime === 'demo') return '彩排模式：不调用外部模型，不执行真实命令';
   if (runtime === 'cli-stdio') return '以当前系统用户启动 CLI，无文件沙箱';
   if (runtime === 'http-chat') return '只发送对话文本与模型名，不授予本地工具';
+  if (runtime === 'acp-stdio') return 'ACP v1 stdio；文件读写按岗位工具白名单，未声明终端能力';
   return runtimeMeta(runtime)?.permissionNote || '由适配器自行声明并执行权限';
 }
 

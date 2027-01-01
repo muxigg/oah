@@ -6,8 +6,8 @@ import { api, errorMessage } from '../api';
 import { useBootstrap, useDocumentTitle } from '../data';
 import { useUi } from '../ui-context';
 
-const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩', 'cli-stdio': 'CLI', 'http-chat': 'API' };
-const PROFILE_ONLY_RUNTIMES = new Set(['cli-stdio', 'http-chat']);
+const RUNTIME_GLYPH: Record<RuntimeId, string> = { dsh: 'DS', claude: 'C', codex: 'X', demo: '彩', 'cli-stdio': 'CLI', 'http-chat': 'API', 'acp-stdio': 'ACP' };
+const PROFILE_ONLY_RUNTIMES = new Set(['cli-stdio', 'http-chat', 'acp-stdio']);
 
 export default function RuntimesPage() {
   useDocumentTitle('Agent 配置');
@@ -105,7 +105,7 @@ export default function RuntimesPage() {
               const savedApiKey = (profile.credentials ?? []).some((credential) => credential.kind === 'apiKey');
               const savedEnvCount = (profile.credentials ?? []).filter((credential) => credential.kind.startsWith('env:')).length;
               const profileOnly = Boolean(runtime?.profileOnly) || PROFILE_ONLY_RUNTIMES.has(profile.adapterId);
-              const usesEnvCredentials = profile.adapterId === 'cli-stdio' || Boolean(runtime?.plugin);
+              const usesEnvCredentials = profile.adapterId === 'cli-stdio' || profile.adapterId === 'acp-stdio' || Boolean(runtime?.plugin);
               return (
                 <article key={profile.id} className={`agent-profile-card ${profile.enabled ? 'is-enabled' : 'is-disabled'}`}>
                   <div className="agent-profile-top">

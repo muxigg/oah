@@ -1535,3 +1535,38 @@ test('启动时自动发现外部适配器，配置校验、环境变量与运�
   assert.equal(changed.revision, 2);
   assert.deepEqual(changed.credentials, [], 'changing external adapter settings clears its stored environment');
 });
+
+test('ACP stdio 配置可以握手、运行并把流式文本作为交付', async () => {
+  const boot = await api('GET', '/api/bootstrap');
+  const project = boot.projects[0];
+  const beaver = boot.roles.find((role: any) => role.id === 'beaver');
+  await api('PATCH', `/api/projects/${project.id}/scheduling-config`, { schedulerPaused: true });
+  const fixture = path.join(root, 'tests', 'fixtures', 'acp-fake-agent.mjs');
+  const profile = await api('POST', '/api/runtime-profiles', {
+    name: 'ACP 测试 Agent',
+    adapterId: 'acp-stdio',
+    settings: { command: process.execPath, args: [fixture] },
+  }, 201);
+  const probe = await api('POST', `/api/runtime-profiles/${profile.id}/probe`, {});
+  assert.equal(probe.ok, true, JSON.stringify(probe));
+  assert.equal(probe.statusLabel, 'ACP 握手成功');
+  const agent = await api('POST', `/api/projects/${project.id}/agents`, {
+    roleId: beaver.id,
+    name: 'ACP 同事',
+    profileId: profile.id,
+  }, 201);
+  const task = await api('POST', `/api/projects/${project.id}/tasks`, {
+    title: '验证 ACP 协议配置',
+    assigneeAgentId: agent.id,
+  }, 201);
+  await api('POST', `/api/tasks/${task.id}/start`, {}, 202);
+  const finished = await waitFor('ACP 任务完成', async () => {
+    const detail = await api('GET', `/api/tasks/${task.id}`);
+    return detail.task.status === 'awaiting_review' ? detail : null;
+  });
+  assert.match(finished.runs[0].summary, /^ACP: /);
+  assert.equal(finished.runs[0].executionSnapshot.profile.adapterId, 'acp-stdio');
+  assert.match(finished.runs[0].executionSnapshot.permissions.adapterPolicy, /ACP v1 stdio/);
+  assert.ok(finished.runs[0].events.some((event: any) => event.kind === 'assistant'));
+  await api('POST', `/api/tasks/${task.id}/approve`, {});
+});

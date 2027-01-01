@@ -30,6 +30,7 @@ import { api, errorMessage } from '../api';
 import { useAgentDetail, useBootstrap, useProjectBundle, useTaskDetail, refreshRuntimes } from '../data';
 import { useUi } from '../ui-context';
 import { roleOrder } from '../lib/agents';
+import { holdProjectDeletionRefreshes } from '../lib/projectDeletion';
 import { runtimeShort } from '../lib/format';
 import { AnimalPortrait } from '../components/AnimalPortrait';
 import { Modal } from '../components/Modal';
@@ -234,13 +235,13 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
           throw new Error(`扩展设置不是有效的 JSON 对象：${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      const nextSupportsEnv = adapterId === 'cli-stdio' || Boolean(adapter?.plugin);
+      const nextSupportsEnv = adapterId === 'cli-stdio' || adapterId === 'acp-stdio' || Boolean(adapter?.plugin);
       const payload = {
         name: name.trim(),
         adapterId,
         model: adapter?.supportsModel ? model.trim() || null : null,
         enabled,
-        settings: adapterId === 'cli-stdio'
+        settings: adapterId === 'cli-stdio' || adapterId === 'acp-stdio'
           ? { command: command.trim(), args: argsText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean) }
           : adapterId === 'http-chat'
             ? { endpoint: endpoint.trim(), ...(apiKeyEnv.trim() ? { apiKeyEnv: apiKeyEnv.trim() } : {}) }
@@ -255,7 +256,7 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
       const clearsSavedEnv = existingEnvCount > 0 && (
         existing?.adapterId !== adapterId
         || !nextSupportsEnv
-        || (existing?.adapterId === 'cli-stdio' && (existing.settings.command || '') !== command.trim())
+        || ((existing?.adapterId === 'cli-stdio' || existing?.adapterId === 'acp-stdio') && (existing.settings.command || '') !== command.trim())
         || (Boolean(adapter?.plugin) && existing?.adapterId === adapterId && JSON.stringify(existing?.settings || {}) !== JSON.stringify(pluginSettings))
       );
       if (profileId) await api('PATCH', `/api/runtime-profiles/${profileId}`, payload);
@@ -315,17 +316,21 @@ function AgentProfileDialog({ profileId }: { profileId?: string }) {
             <input className="field-input" value={model} onChange={(event) => setModel(event.target.value)} placeholder={adapter.defaultModel || '留空使用这个运行方式的默认模型'} maxLength={100} />
           </label>
         ) : null}
-        {adapterId === 'cli-stdio' ? (
+        {adapterId === 'cli-stdio' || adapterId === 'acp-stdio' ? (
           <>
             <label className="field">
               <span className="field-label">可执行程序</span>
               <input className="field-input" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="例如：C:\Tools\my-agent.exe" required spellCheck={false} />
-              <span className="field-hint">完整提示词从 stdin 传入，stdout 的文本作为交付说明；程序在当前任务工作区启动，能否写文件取决于绑定的程序和岗位权限。</span>
+              <span className="field-hint">
+                {adapterId === 'acp-stdio'
+                  ? 'ACP 使用 JSON-RPC over stdio 通信；客户端按岗位工具白名单处理文件读写和权限请求，不声明终端能力。'
+                  : '完整提示词从 stdin 传入，stdout 的文本作为交付说明；程序在当前任务工作区启动，能否写文件取决于绑定的程序和岗位权限。'}
+              </span>
             </label>
             <label className="field">
               <span className="field-label">参数 <em>选填，每行一个</em></span>
               <textarea className="field-textarea" value={argsText} onChange={(event) => setArgsText(event.target.value)} rows={3} placeholder="每行一个参数，不经过 shell 拼接" spellCheck={false} />
-              <span className="field-hint">需要向 CLI 注入 API Key 或其他环境变量时，请先保存配置，再点卡片上的「环境变量」。值会单独加密保存，不会进入版本历史或运行快照。</span>
+              <span className="field-hint">需要向 {adapterId === 'acp-stdio' ? 'ACP Agent' : 'CLI'} 注入 API Key 或其他环境变量时，请先保存配置，再点卡片上的「环境变量」。值会单独加密保存，不会进入版本历史或运行快照。</span>
             </label>
           </>
         ) : null}
@@ -397,29 +402,36 @@ function DeleteProjectDialog({ projectId }: { projectId: string }) {
     event.preventDefault();
     if (!canDelete) return;
     await run(async () => {
-      await api('DELETE', `/api/projects/${projectId}`, { confirmName: confirmName.trim() });
-      const remaining = (bootstrap.data?.projects ?? []).filter((item) => item.id !== projectId);
-      // Update the cached project list before clearing the selection; otherwise
-      // the app's "pick the first project" effect can briefly reselect the one
-      // that was just deleted and trigger 404 requests.
-      queryClient.setQueryData<Bootstrap>(['bootstrap'], (previous) =>
-        previous ? { ...previous, projects: previous.projects.filter((item) => item.id !== projectId) } : previous,
-      );
-      if (currentProjectId === projectId) {
-        if (remaining.length > 0) setCurrentProjectId(remaining[0].id);
-        else setCurrentProjectId(null);
-        navigate('/');
+      const release = holdProjectDeletionRefreshes();
+      try {
+        await api('DELETE', `/api/projects/${projectId}`, { confirmName: confirmName.trim() });
+        const remaining = (bootstrap.data?.projects ?? []).filter((item) => item.id !== projectId);
+        // Update the cached project list before clearing the selection; otherwise
+        // the app's "pick the first project" effect can briefly reselect the one
+        // that was just deleted and trigger 404 requests.
+        queryClient.setQueryData<Bootstrap>(['bootstrap'], (previous) =>
+          previous ? { ...previous, projects: previous.projects.filter((item) => item.id !== projectId) } : previous,
+        );
+        if (currentProjectId === projectId) {
+          if (remaining.length > 0) setCurrentProjectId(remaining[0].id);
+          else setCurrentProjectId(null);
+          navigate('/');
+          closeDialog();
+          toast(`栖息地「${projectName}」已从林地删除。`, 'success');
+          // Other project-scoped queries are still mounted until the router
+          // updates. Reloading with the now-current project removes that race.
+          window.setTimeout(() => window.location.assign('/'), 50);
+          return;
+        }
+        release();
         closeDialog();
         toast(`栖息地「${projectName}」已从林地删除。`, 'success');
-        // Other project-scoped queries are still mounted until the router
-        // updates. Reloading with the now-current project removes that race.
-        window.setTimeout(() => window.location.assign('/'), 50);
-        return;
+        // Let the route switch off the deleted project before refetching queries.
+        window.setTimeout(() => void queryClient.invalidateQueries(), 0);
+      } catch (error) {
+        release();
+        throw error;
       }
-      closeDialog();
-      toast(`栖息地「${projectName}」已从林地删除。`, 'success');
-      // Let the route switch off the deleted project before refetching queries.
-      window.setTimeout(() => void queryClient.invalidateQueries(), 0);
     });
   }
 
@@ -627,12 +639,12 @@ function RuntimeProfileCredentialDialog({ profileId }: { profileId: string }) {
     );
   }
 
-  if (profile.adapterId === 'cli-stdio' || adapter?.plugin) {
+  if (profile.adapterId === 'cli-stdio' || profile.adapterId === 'acp-stdio' || adapter?.plugin) {
     return (
       <Modal
         title={`${profile.name} · 环境变量`}
         eyebrow="LOCAL ENVIRONMENT"
-        description={`${adapter?.plugin ? '外部适配器' : 'CLI'} 启动时会注入这里保存的变量，由系统安全存储加密保存。它们不会进入配置版本、运行快照或任务日志；OAH_ 前缀由林地保留。`}
+        description={`${profile.adapterId === 'acp-stdio' ? 'ACP Agent' : adapter?.plugin ? '外部适配器' : 'CLI'} 启动时会注入这里保存的变量，由系统安全存储加密保存。它们不会进入配置版本、运行快照或任务日志；OAH_ 前缀由林地保留。`}
         onClose={closeDialog}
         width="sm"
       >
